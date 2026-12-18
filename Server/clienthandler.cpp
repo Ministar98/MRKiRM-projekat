@@ -8,12 +8,36 @@
 ClientHandler::ClientHandler(
     QTcpSocket* socket,
     const FileManager& fileManager,
+    const RateLimitConfig& rateConfig,
+    GlobalRateLimiter* globalRateLimiter,
     QObject* parent
 )
     : QObject(parent),
       m_socket(socket),
-      m_fileManager(fileManager)
+      m_fileManager(fileManager),
+      m_rateConfig(rateConfig),
+      m_rateLimiter(
+          rateConfig.mode == RateLimitMode::PerConnection
+              ? rateConfig.bytesPerSecond
+              : quint64(0),
+          Constants::BLOCK_SIZE
+      ),
+       m_globalRateLimiter(globalRateLimiter)
 {
+    m_transferTimer.setSingleShot(true);
+
+    m_transferTimer.setTimerType(
+        Qt::PreciseTimer
+    );
+
+    connect(
+        &m_transferTimer,
+        &QTimer::timeout,
+        this,
+        &ClientHandler::sendNextBlocks
+    );
+
+    Q_ASSERT(m_socket != nullptr);
     Q_ASSERT(m_socket != nullptr);
 
     m_socket->setParent(this);
@@ -241,13 +265,14 @@ void ClientHandler::handleSegmentRequest(
     m_remainingBytes = request.length;
     m_totalSegmentBytes = request.length;
     m_transferActive = true;
+    m_rateLimiter.reset();
 
     qInfo() << "Segment transfer started";
 
     scheduleTransfer();
 }
 
-void ClientHandler::scheduleTransfer()
+void ClientHandler::scheduleTransfer(int delayMs)
 {
     if (m_closing ||
         !m_transferActive ||
@@ -258,10 +283,8 @@ void ClientHandler::scheduleTransfer()
 
     m_transferScheduled = true;
 
-    QTimer::singleShot(
-        0,
-        this,
-        &ClientHandler::sendNextBlocks
+    m_transferTimer.start(
+        qMax(0, delayMs)
     );
 }
 
@@ -314,6 +337,33 @@ void ClientHandler::sendNextBlocks()
             // Wait for bytesWritten().
             return;
         }
+
+if (!tryConsumeTokens(nextBlockSize))
+{
+    const qint64 waitingTime =
+        tokenWaitingTime(nextBlockSize);
+
+    if (waitingTime < 0)
+    {
+        sendError(
+            Protocol::ErrorCode::InternalError
+        );
+
+        return;
+    }
+
+    const int delayMs =
+        static_cast<int>(
+            qMin(
+                qMax(qint64(1), waitingTime),
+                qint64(1000)
+            )
+        );
+
+    scheduleTransfer(delayMs);
+
+    return;
+}
 
         QByteArray block;
 
@@ -465,6 +515,8 @@ void ClientHandler::closeConnection()
     m_closing = true;
     m_transferActive = false;
     m_transferScheduled = false;
+    m_transferTimer.stop();
+    releaseRateLimiter();
 
     if (m_file.isOpen())
     {
@@ -543,4 +595,71 @@ void ClientHandler::onDisconnected()
     qInfo() << "Client disconnected";
 
     emit finished();
+}
+ClientHandler::~ClientHandler()
+{
+    m_transferTimer.stop();
+
+    releaseRateLimiter();
+}
+
+bool ClientHandler::tryConsumeTokens(quint64 bytes)
+{
+    switch (m_rateConfig.mode)
+    {
+    case RateLimitMode::Unlimited:
+
+        return true;
+
+    case RateLimitMode::PerConnection:
+
+        return m_rateLimiter.tryConsume(bytes);
+
+    case RateLimitMode::Global:
+
+        return m_globalRateLimiter != nullptr &&
+               m_globalRateLimiter->tryConsume(
+                   this, bytes
+               );
+    }
+
+    return false;
+}
+
+qint64 ClientHandler::tokenWaitingTime(quint64 bytes)
+{
+    switch (m_rateConfig.mode)
+    {
+    case RateLimitMode::Unlimited:
+
+        return 0;
+
+    case RateLimitMode::PerConnection:
+
+        return m_rateLimiter
+            .millisecondsUntilAvailable(bytes);
+
+    case RateLimitMode::Global:
+
+        if (m_globalRateLimiter == nullptr)
+        {
+            return -1;
+        }
+
+        return m_globalRateLimiter
+            ->millisecondsUntilAvailable(
+                this, bytes
+            );
+    }
+
+    return -1;
+}
+
+void ClientHandler::releaseRateLimiter()
+{
+    if (m_rateConfig.mode == RateLimitMode::Global &&
+        m_globalRateLimiter != nullptr)
+    {
+        m_globalRateLimiter->removeClient(this);
+    }
 }

@@ -45,3 +45,26 @@ Validation:
 - No failed regression checks.
 
 Documentation: Documentation/ParallelDownloading.md
+## F10 - Server Rate Limiting
+
+Status: Completed
+
+Implemented:
+- Token Bucket rate limiting
+- Unlimited transfer mode
+- Per Connection rate limiting
+- Global rate limiting
+- Shared FIFO scheduling
+- Non-blocking transfer scheduling
+- Configurable transfer rate
+- Server command line configuration
+- Concurrent IPv4 and IPv6 transfers
+- Server recovery after client disconnection
+
+Validation:
+- RateLimiterTests: 14/14 PASS
+- GlobalRateLimiterTests: 12/12 PASS
+- Complete regression suite: 142/142 PASS
+
+Documentation:
+[Rate Limiting](Documentation/RateLimiting.md)

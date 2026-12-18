@@ -4,10 +4,12 @@
 #include <QObject>
 #include <QTcpSocket>
 #include <QFile>
-
+#include <QTimer>
+#include "ratelimiter.h"
 #include "messageparser.h"
 #include "protocol.h"
 #include "filemanager.h"
+#include "globalratelimiter.h"
 
 class ClientHandler : public QObject
 {
@@ -15,10 +17,14 @@ class ClientHandler : public QObject
 
 public:
     explicit ClientHandler(
-        QTcpSocket* socket,
-        const FileManager& fileManager,
-        QObject* parent = nullptr
+       QTcpSocket* socket,
+       const FileManager& fileManager,
+       const RateLimitConfig& rateConfig,
+       GlobalRateLimiter* globalRateLimiter,
+       QObject* parent = nullptr
     );
+
+    ~ClientHandler() override;
 
     void start();
 
@@ -54,11 +60,25 @@ private:
 
     void closeConnection();
     void abortConnection();
-    void scheduleTransfer();
+    void scheduleTransfer(int delayMs = 0);
+
+    bool tryConsumeTokens(quint64 bytes);
+
+    qint64 tokenWaitingTime(quint64 bytes);
+
+    void releaseRateLimiter();
 
     QTcpSocket* m_socket;
 
     const FileManager& m_fileManager;
+
+    RateLimitConfig m_rateConfig;
+
+    RateLimiter m_rateLimiter;
+
+    GlobalRateLimiter* m_globalRateLimiter;
+
+    QTimer m_transferTimer;
 
     MessageParser m_parser;
 

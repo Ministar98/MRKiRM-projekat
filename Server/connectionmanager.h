@@ -6,8 +6,10 @@
 #include <QSet>
 #include <QString>
 
+#include "globalratelimiter.h"
 #include "clienthandler.h"
 #include "filemanager.h"
+#include "ratelimiter.h"
 
 class ConnectionManager : public QObject
 {
@@ -15,9 +17,10 @@ class ConnectionManager : public QObject
 
 public:
     explicit ConnectionManager(
-        const QString& rootDirectory,
-        QObject* parent = nullptr
-    );
+    const QString& rootDirectory,
+    const RateLimitConfig& rateConfig = RateLimitConfig(),
+    QObject* parent = nullptr
+);
 
     ~ConnectionManager() override;
 
@@ -30,6 +33,10 @@ private slots:
 
 private:
     FileManager m_fileManager;
+
+    RateLimitConfig m_rateConfig;
+
+    GlobalRateLimiter m_globalRateLimiter;
 
     QTcpServer m_server;
 

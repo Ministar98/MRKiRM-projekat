@@ -7,10 +7,15 @@
 
 ConnectionManager::ConnectionManager(
     const QString& rootDirectory,
+    const RateLimitConfig& rateConfig,
     QObject* parent
 )
     : QObject(parent),
-      m_fileManager(rootDirectory)
+      m_fileManager(rootDirectory),
+      m_rateConfig(rateConfig),
+      m_globalRateLimiter(
+          rateConfig.bytesPerSecond
+      )
 {
     connect(
         &m_server,
@@ -99,10 +104,12 @@ void ConnectionManager::onNewConnection()
 
         ClientHandler* handler =
             new ClientHandler(
-                socket,
-                m_fileManager,
-                this
-            );
+            socket,
+            m_fileManager,
+            m_rateConfig,
+            &m_globalRateLimiter,
+            this
+        );
 
         m_clients.insert(handler);
 

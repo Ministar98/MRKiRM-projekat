@@ -12,10 +12,14 @@ include(../Common/Common.pri)
 HEADERS += \
     connectionmanager.h \
     clienthandler.h \
-    filemanager.h
+    filemanager.h \
+    ratelimiter.h \
+    globalratelimiter.h
 
 SOURCES += \
     main.cpp \
     connectionmanager.cpp \
     clienthandler.cpp \
-    filemanager.cpp
+    filemanager.cpp \
+    ratelimiter.cpp \
+    globalratelimiter.cpp
