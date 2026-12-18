@@ -21,4 +21,4 @@ and Homophonic Encryption/Decryption.
 - QMake 3.1
 
 ## Development status
-F0 - Project initialization.
+F1 - System requirements and architecture defined.
