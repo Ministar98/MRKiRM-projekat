@@ -21,4 +21,4 @@ and Homophonic Encryption/Decryption.
 - QMake 3.1
 
 ## Development status
-F6 - Dual-stack TCP server implemented and tested.
+F7 - IPv4 and IPv6 client applications implemented and tested.

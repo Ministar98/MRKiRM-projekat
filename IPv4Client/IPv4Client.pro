@@ -8,5 +8,6 @@ TEMPLATE = app
 TARGET = IPv4Client
 
 include(../Common/Common.pri)
+include(../ClientCommon/ClientCommon.pri)
 
 SOURCES += main.cpp
