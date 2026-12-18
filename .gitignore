@@ -34,3 +34,8 @@ qrc_*.cpp
 # Downloaded files
 Downloads/
 *.part
+# Generated test files
+/TestFiles/*.txt
+
+# Downloaded files
+/Downloads/

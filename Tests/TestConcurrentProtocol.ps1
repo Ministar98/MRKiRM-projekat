@@ -109,7 +109,7 @@ try
 
         $response = [BitConverter]::ToString($buffer)
 
-        if ($response -ne "06-00-00-00-01-06")
+        if ($response -ne "06-00-00-00-01-01")
         {
             throw "Invalid response: $response"
         }

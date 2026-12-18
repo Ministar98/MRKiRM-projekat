@@ -4,8 +4,10 @@
 #include <QObject>
 #include <QTcpServer>
 #include <QSet>
+#include <QString>
 
 #include "clienthandler.h"
+#include "filemanager.h"
 
 class ConnectionManager : public QObject
 {
@@ -13,7 +15,11 @@ class ConnectionManager : public QObject
 
 public:
     explicit ConnectionManager(
-        QObject* parent = nullptr);
+        const QString& rootDirectory,
+        QObject* parent = nullptr
+    );
+
+    ~ConnectionManager() override;
 
     bool start();
 
@@ -23,7 +29,10 @@ private slots:
     void onNewConnection();
 
 private:
+    FileManager m_fileManager;
+
     QTcpServer m_server;
+
     QSet<ClientHandler*> m_clients;
 };
 

@@ -1,13 +1,19 @@
- $ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 
 $script:Passed = 0
 $script:Failed = 0
 
+$projectRoot = Split-Path -Parent $PSScriptRoot
+
+$sourcePath = Join-Path $projectRoot "TestFiles\TestFile.txt"
+
+$sourceBytes = [System.IO.File]::ReadAllBytes($sourcePath)
+
+$alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
 function Encrypt-Text
 {
     param([string]$Text)
-
-    $alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
     $result = New-Object byte[] $Text.Length
 
@@ -25,6 +31,29 @@ function Encrypt-Text
         $result[$i] = [byte](
             $index + 1 + 52 * $randomIndex
         )
+    }
+
+    return ,$result
+}
+
+function Decrypt-Data
+{
+    param([byte[]]$Data)
+
+    $result = New-Object byte[] $Data.Length
+
+    for ($i = 0; $i -lt $Data.Length; $i++)
+    {
+        $code = [int]$Data[$i]
+
+        if ($code -lt 1 -or $code -gt 156)
+        {
+            throw "Invalid homophonic code: $code"
+        }
+
+        $index = ($code - 1) % 52
+
+        $result[$i] = [byte][char]$alphabet[$index]
     }
 
     return ,$result
@@ -94,13 +123,183 @@ function Read-Exact
     return ,$buffer
 }
 
+function Read-Frame
+{
+    param($Stream)
+
+    $header = Read-Exact -Stream $Stream -Length 5
+
+    $type = $header[0]
+
+    $lengthBytes = [byte[]]($header[1..4])
+
+    if ([BitConverter]::IsLittleEndian)
+    {
+        [Array]::Reverse($lengthBytes)
+    }
+
+    $length = [BitConverter]::ToUInt32(
+        $lengthBytes, 0
+    )
+
+    if ($length -gt 4096)
+    {
+        throw "Invalid response payload length"
+    }
+
+    $payload = Read-Exact `
+        -Stream $Stream `
+        -Length ([int]$length)
+
+    return @{
+        Type = $type
+        Length = $length
+        Payload = $payload
+    }
+}
+
+function Get-Sha256
+{
+    param([byte[]]$Data)
+
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+
+    try
+    {
+        return [BitConverter]::ToString(
+            $sha.ComputeHash($Data)
+        )
+    }
+    finally
+    {
+        $sha.Dispose()
+    }
+}
+
+function Assert-FileInfo
+{
+    param($Stream)
+
+    $response = Read-Frame -Stream $Stream
+
+    if ($response.Type -ne 0x02 -or
+        $response.Length -ne 40)
+    {
+        throw "Invalid FILE_INFO_RESP"
+    }
+
+    $sizeBytes = [byte[]](
+        $response.Payload[0..7]
+    )
+
+    if ([BitConverter]::IsLittleEndian)
+    {
+        [Array]::Reverse($sizeBytes)
+    }
+
+    $fileSize = [BitConverter]::ToUInt64(
+        $sizeBytes, 0
+    )
+
+    if ($fileSize -ne $sourceBytes.Length)
+    {
+        throw "Incorrect file size: $fileSize"
+    }
+
+    $actualHash = [BitConverter]::ToString(
+        [byte[]]($response.Payload[8..39])
+    )
+
+    $expectedHash = Get-Sha256 -Data $sourceBytes
+
+    if ($actualHash -ne $expectedHash)
+    {
+        throw "Incorrect SHA-256 metadata"
+    }
+
+    Write-Host "       File size: $fileSize"
+    Write-Host "       SHA-256 verified"
+}
+
+function Assert-Segment
+{
+    param($Stream)
+
+    $expectedOffset = 4096
+    $expectedLength = 8192
+
+    $received = 0
+    $blocks = 0
+
+    while ($true)
+    {
+        $response = Read-Frame -Stream $Stream
+
+        if ($response.Type -eq 0x05)
+        {
+            if ($response.Length -ne 0)
+            {
+                throw "Invalid SEGMENT_END payload"
+            }
+
+            break
+        }
+
+        if ($response.Type -ne 0x04)
+        {
+            throw "Expected SEGMENT_DATA"
+        }
+
+        if ($response.Length -eq 0)
+        {
+            throw "Empty SEGMENT_DATA"
+        }
+
+        $plain = Decrypt-Data -Data $response.Payload
+
+        if ($plain.Length -gt
+            ($expectedLength - $received))
+        {
+            throw "Received too many bytes"
+        }
+
+        for ($i = 0; $i -lt $plain.Length; $i++)
+        {
+            $sourceIndex = `
+                $expectedOffset + $received + $i
+
+            if ($plain[$i] -ne $sourceBytes[$sourceIndex])
+            {
+                throw "Segment content mismatch"
+            }
+        }
+
+        $received += $plain.Length
+        $blocks++
+    }
+
+    if ($received -ne $expectedLength)
+    {
+        throw "Incomplete segment: $received bytes"
+    }
+
+    Write-Host "       Received bytes: $received"
+    Write-Host "       Data blocks: $blocks"
+    Write-Host "       Byte-for-byte match: True"
+}
+
 function Invoke-ProtocolTest
 {
     param(
         [string]$Name,
         [string]$Address,
         [byte[]]$Frame,
-        [byte]$ExpectedError,
+
+        [ValidateSet("FileInfo", "Segment", "Error")]
+        [string]$ExpectedResponse = "Error",
+
+        [byte]$ExpectedError = 0,
+
         [switch]$Fragmented
     )
 
@@ -111,7 +310,9 @@ function Invoke-ProtocolTest
         if ($Address -eq "::1")
         {
             $client = New-Object System.Net.Sockets.TcpClient `
-                -ArgumentList ([System.Net.Sockets.AddressFamily]::InterNetworkV6)
+                -ArgumentList (
+                    [System.Net.Sockets.AddressFamily]::InterNetworkV6
+                )
         }
         else
         {
@@ -144,25 +345,31 @@ function Invoke-ProtocolTest
             )
         }
 
-        $response = Read-Exact `
-            -Stream $stream `
-            -Length 6
-
-        $expected = [byte[]]@(
-            0x06,
-            0x00,
-            0x00,
-            0x00,
-            0x01,
-            $ExpectedError
-        )
-
-        $actualHex = [BitConverter]::ToString($response)
-        $expectedHex = [BitConverter]::ToString($expected)
-
-        if ($actualHex -ne $expectedHex)
+        switch ($ExpectedResponse)
         {
-            throw "Expected $expectedHex, received $actualHex"
+            "FileInfo"
+            {
+                Assert-FileInfo -Stream $stream
+            }
+
+            "Segment"
+            {
+                Assert-Segment -Stream $stream
+            }
+
+            "Error"
+            {
+                $response = Read-Frame -Stream $stream
+
+                if ($response.Type -ne 0x06 -or
+                    $response.Length -ne 1 -or
+                    $response.Payload[0] -ne $ExpectedError)
+                {
+                    throw "Unexpected ERROR response"
+                }
+
+                Write-Host "       Error code: $ExpectedError"
+            }
         }
 
         if ($stream.ReadByte() -ne -1)
@@ -174,8 +381,6 @@ function Invoke-ProtocolTest
 
         Write-Host "[PASS] $Name" `
             -ForegroundColor Green
-
-        Write-Host "       Response: $actualHex"
     }
     catch
     {
@@ -196,7 +401,6 @@ function Invoke-ProtocolTest
 Write-Host ""
 Write-Host "FastDownloader server protocol tests"
 Write-Host "===================================="
-Write-Host ""
 
 $fileId = Encrypt-Text -Text "TestFile"
 
@@ -218,31 +422,31 @@ Invoke-ProtocolTest `
     -Name "IPv4 FILE_INFO_REQ" `
     -Address "127.0.0.1" `
     -Frame $fileInfoFrame `
-    -ExpectedError 0x06
+    -ExpectedResponse FileInfo
 
 Invoke-ProtocolTest `
     -Name "IPv6 FILE_INFO_REQ" `
     -Address "::1" `
     -Frame $fileInfoFrame `
-    -ExpectedError 0x06
+    -ExpectedResponse FileInfo
 
 Invoke-ProtocolTest `
     -Name "IPv4 SEGMENT_REQ" `
     -Address "127.0.0.1" `
     -Frame $segmentFrame `
-    -ExpectedError 0x06
+    -ExpectedResponse Segment
 
 Invoke-ProtocolTest `
     -Name "IPv6 SEGMENT_REQ" `
     -Address "::1" `
     -Frame $segmentFrame `
-    -ExpectedError 0x06
+    -ExpectedResponse Segment
 
 Invoke-ProtocolTest `
     -Name "Fragmented SEGMENT_REQ" `
     -Address "127.0.0.1" `
     -Frame $segmentFrame `
-    -ExpectedError 0x06 `
+    -ExpectedResponse Segment `
     -Fragmented
 
 $invalidType = [byte[]]@(

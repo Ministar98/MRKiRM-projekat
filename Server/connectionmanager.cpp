@@ -3,39 +3,79 @@
 
 #include <QHostAddress>
 #include <QDebug>
+#include <QDir>
 
 ConnectionManager::ConnectionManager(
-    QObject* parent)
-    : QObject(parent)
+    const QString& rootDirectory,
+    QObject* parent
+)
+    : QObject(parent),
+      m_fileManager(rootDirectory)
 {
     connect(
         &m_server,
         &QTcpServer::newConnection,
         this,
-        &ConnectionManager::onNewConnection);
+        &ConnectionManager::onNewConnection
+    );
+}
+
+ConnectionManager::~ConnectionManager()
+{
+    m_server.close();
+
+    const auto handlers =
+        findChildren<ClientHandler*>(
+            QString(),
+            Qt::FindDirectChildrenOnly
+        );
+
+    for (ClientHandler* handler : handlers)
+    {
+        disconnect(handler, nullptr, this, nullptr);
+        delete handler;
+    }
+
+    m_clients.clear();
 }
 
 bool ConnectionManager::start()
 {
+    if (!QDir(m_fileManager.rootDirectory()).exists())
+    {
+        qCritical()
+            << "File directory does not exist:"
+            << m_fileManager.rootDirectory();
+
+        return false;
+    }
+
     m_server.setMaxPendingConnections(64);
 
     if (!m_server.listen(
             QHostAddress::Any,
             Constants::SERVER_PORT))
     {
-        qCritical() << "Server listen failed:"
-                    << m_server.errorString();
+        qCritical()
+            << "Server listen failed:"
+            << m_server.errorString();
 
         return false;
     }
 
     qInfo() << "Dual-stack TCP server started";
 
-    qInfo() << "Listening address:"
-            << m_server.serverAddress().toString();
+    qInfo()
+        << "Listening address:"
+        << m_server.serverAddress().toString();
 
-    qInfo() << "Listening port:"
-            << m_server.serverPort();
+    qInfo()
+        << "Listening port:"
+        << m_server.serverPort();
+
+    qInfo()
+        << "File directory:"
+        << m_fileManager.rootDirectory();
 
     return true;
 }
@@ -58,7 +98,11 @@ void ConnectionManager::onNewConnection()
         }
 
         ClientHandler* handler =
-            new ClientHandler(socket, this);
+            new ClientHandler(
+                socket,
+                m_fileManager,
+                this
+            );
 
         m_clients.insert(handler);
 
@@ -70,14 +114,17 @@ void ConnectionManager::onNewConnection()
             {
                 m_clients.remove(handler);
 
-                qInfo() << "Active connections:"
-                        << activeConnectionCount();
+                qInfo()
+                    << "Active connections:"
+                    << activeConnectionCount();
 
                 handler->deleteLater();
-            });
+            }
+        );
 
-        qInfo() << "Active connections:"
-                << activeConnectionCount();
+        qInfo()
+            << "Active connections:"
+            << activeConnectionCount();
 
         handler->start();
     }

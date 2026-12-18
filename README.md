@@ -22,3 +22,4 @@ and Homophonic Encryption/Decryption.
 
 ## Development status
 F7 - IPv4 and IPv6 client applications implemented and tested.
+- F8 - Encrypted segment transfer implemented and tested.

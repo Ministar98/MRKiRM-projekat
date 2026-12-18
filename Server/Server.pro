@@ -11,9 +11,11 @@ include(../Common/Common.pri)
 
 HEADERS += \
     connectionmanager.h \
-    clienthandler.h
+    clienthandler.h \
+    filemanager.h
 
 SOURCES += \
     main.cpp \
     connectionmanager.cpp \
-    clienthandler.cpp
+    clienthandler.cpp \
+    filemanager.cpp
