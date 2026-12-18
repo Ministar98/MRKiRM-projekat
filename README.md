@@ -21,4 +21,4 @@ and Homophonic Encryption/Decryption.
 - QMake 3.1
 
 ## Development status
-F1 - System requirements and architecture defined.
+F2 - Application protocol and communication diagrams defined.
