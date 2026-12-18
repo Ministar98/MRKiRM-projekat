@@ -1,0 +1,36 @@
+# Build directories
+build/
+build-*/
+debug/
+release/
+
+# Qt generated files
+Makefile
+Makefile.*
+.qmake.stash
+.qmake.cache
+moc_*.cpp
+ui_*.h
+qrc_*.cpp
+
+# Qt Creator user settings
+*.pro.user
+*.pro.user.*
+
+# Compiled files
+*.o
+*.obj
+*.exe
+*.dll
+*.a
+*.lib
+
+# IDE and temporary files
+.vs/
+.vscode/
+*.tmp
+*.bak
+
+# Downloaded files
+Downloads/
+*.part
