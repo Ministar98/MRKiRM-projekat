@@ -1,20 +1,20 @@
 #include <QCoreApplication>
-#include <QTcpServer>
-#include <QDebug>
 
 #include "common.h"
+#include "connectionmanager.h"
 
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
 
-    Common::printStartupInfo(QStringLiteral("Dual-Stack TCP Server"));
+    Common::printStartupInfo("Server");
 
-    QTcpServer server;
+    ConnectionManager manager;
 
-    qInfo().noquote() << "Target protocol: IPv4 / IPv6";
-    qInfo().noquote() << "TCP server object created.";
-    qInfo().noquote() << "Initialization successful.";
+    if (!manager.start())
+    {
+        return 1;
+    }
 
-    return 0;
+    return app.exec();
 }

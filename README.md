@@ -21,4 +21,4 @@ and Homophonic Encryption/Decryption.
 - QMake 3.1
 
 ## Development status
-F5 - Application protocol and message parser implemented and tested.
+F6 - Dual-stack TCP server implemented and tested.

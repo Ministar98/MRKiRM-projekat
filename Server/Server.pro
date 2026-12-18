@@ -9,4 +9,11 @@ TARGET = Server
 
 include(../Common/Common.pri)
 
-SOURCES += main.cpp
+HEADERS += \
+    connectionmanager.h \
+    clienthandler.h
+
+SOURCES += \
+    main.cpp \
+    connectionmanager.cpp \
+    clienthandler.cpp
