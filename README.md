@@ -23,3 +23,25 @@ and Homophonic Encryption/Decryption.
 ## Development status
 F7 - IPv4 and IPv6 client applications implemented and tested.
 - F8 - Encrypted segment transfer implemented and tested.
+## F9 - Parallel File Downloading
+
+Status: PASS
+
+Implemented:
+- Segment planning for 1-16 TCP connections.
+- Asynchronous parallel downloading.
+- Temporary segment storage.
+- Ordered file reconstruction.
+- SHA-256 integrity verification.
+- Safe output file replacement.
+- IPv4 and IPv6 download commands.
+- Download progress and transfer statistics.
+- Failure detection and temporary file cleanup.
+
+Validation:
+- 10 successful complete file downloads.
+- 8 successful negative test scenarios.
+- 116/116 regression checks passed.
+- No failed regression checks.
+
+Documentation: Documentation/ParallelDownloading.md

@@ -1,0 +1,858 @@
+#include "downloadmanager.h"
+
+#include <QCryptographicHash>
+#include <QDebug>
+#include <QFile>
+#include <QSaveFile>
+#include <utility>
+#include <QDir>
+#include <QFileInfo>
+#include <QTimer>
+
+#include <limits>
+
+#include "constants.h"
+#include "protocol.h"
+
+DownloadManager::DownloadManager(
+    QObject* parent
+)
+    : QObject(parent)
+{
+}
+
+DownloadManager::~DownloadManager()
+{
+    m_state = State::Failed;
+
+    cleanup();
+}
+
+bool DownloadManager::isBusy() const
+{
+    return m_state != State::Idle;
+}
+
+bool DownloadManager::startDownload(
+    const QHostAddress& address,
+    const QByteArray& fileId,
+    int connectionCount,
+    const QString& outputPath
+)
+{
+    if (isBusy())
+    {
+        return false;
+    }
+
+    if (address.isNull())
+    {
+        return false;
+    }
+
+    if (!Protocol::isValidFileId(fileId))
+    {
+        return false;
+    }
+
+    if (connectionCount < 1 ||
+        connectionCount > Constants::MAX_CONNECTIONS)
+    {
+        return false;
+    }
+
+    if (outputPath.isEmpty())
+    {
+        return false;
+    }
+
+    const QFileInfo outputInfo(outputPath);
+
+    if (!outputInfo.dir().exists() ||
+        outputInfo.isDir())
+    {
+        return false;
+    }
+
+    m_address = address;
+
+    m_fileId = fileId;
+
+    m_outputPath = outputInfo.absoluteFilePath();
+
+    m_requestedConnections = connectionCount;
+
+    m_fileSize = 0;
+
+    m_expectedHash.clear();
+
+    m_receivedBytes = 0;
+
+    m_completedSegments = 0;
+
+    m_segments.clear();
+
+    m_state = State::FetchingMetadata;
+
+    m_metadataClient = new TcpClient(this);
+
+    connect(
+        m_metadataClient,
+        &TcpClient::fileInfoReceived,
+        this,
+        &DownloadManager::onFileInfoReceived
+    );
+
+    connect(
+        m_metadataClient,
+        &TcpClient::serverErrorReceived,
+        this,
+        [this](quint8 errorCode)
+        {
+            failDownload(
+                QString("Metadata server error: %1")
+                    .arg(errorCode)
+            );
+        }
+    );
+
+    connect(
+        m_metadataClient,
+        &TcpClient::requestFailed,
+        this,
+        [this](const QString& reason)
+        {
+            failDownload(
+                QString("Metadata request failed: %1")
+                    .arg(reason)
+            );
+        }
+    );
+
+    if (!m_metadataClient->requestFileInfo(
+            m_address,
+            m_fileId))
+    {
+        m_state = State::Failed;
+
+        cleanup();
+
+        m_state = State::Idle;
+
+        return false;
+    }
+
+    return true;
+}
+
+void DownloadManager::onFileInfoReceived(
+    quint64 fileSize,
+    const QByteArray& sha256
+)
+{
+    if (m_state != State::FetchingMetadata)
+    {
+        return;
+    }
+
+    if (sha256.size() != 32)
+    {
+        failDownload("Invalid SHA-256 metadata");
+        return;
+    }
+
+    if (fileSize >
+        static_cast<quint64>(
+            std::numeric_limits<qint64>::max()
+        ))
+    {
+        failDownload("Unsupported file size");
+        return;
+    }
+
+    m_fileSize = fileSize;
+
+    m_expectedHash = sha256;
+
+    if (m_metadataClient != nullptr)
+    {
+        m_metadataClient->disconnect(this);
+
+        m_metadataClient->deleteLater();
+
+        m_metadataClient = nullptr;
+    }
+
+    if (!SegmentPlanner::createPlan(
+            m_fileSize,
+            m_requestedConnections,
+            m_segments))
+    {
+        failDownload("Cannot create segment plan");
+        return;
+    }
+
+    emit metadataReceived(
+        m_fileSize,
+        m_expectedHash
+    );
+
+    if (m_state != State::FetchingMetadata)
+    {
+        return;
+    }
+
+    if (m_fileSize == 0)
+    {
+        m_state = State::Assembling;
+
+        QTimer::singleShot(
+            0,
+            this,
+            &DownloadManager::assembleFile
+        );
+
+        return;
+    }
+
+    m_state = State::Downloading;
+
+    if (!startSegments())
+    {
+        failDownload("Cannot start segment transfers");
+    }
+}
+
+bool DownloadManager::startSegments()
+{
+    if (m_state != State::Downloading ||
+        m_segments.isEmpty())
+    {
+        return false;
+    }
+
+    const QFileInfo outputInfo(m_outputPath);
+
+    const QString temporaryTemplate =
+        outputInfo.dir().absoluteFilePath(
+            "fastdownloader-XXXXXX"
+        );
+
+    m_temporaryDirectory.reset(
+        new QTemporaryDir(temporaryTemplate)
+    );
+
+    if (!m_temporaryDirectory->isValid())
+    {
+        return false;
+    }
+
+    m_tasks.reserve(m_segments.size());
+
+    // Prepare all segment tasks before starting
+    // any network requests.
+    for (int i = 0; i < m_segments.size(); i++)
+    {
+        std::unique_ptr<SegmentTask> task(
+            new SegmentTask
+        );
+
+        task->segment = m_segments[i];
+
+        task->temporaryPath =
+            m_temporaryDirectory->filePath(
+                QString("segment_%1.part").arg(i)
+            );
+
+        task->writer.reset(
+            new SegmentWriter
+        );
+
+        if (!task->writer->open(
+                task->temporaryPath,
+                task->segment.length))
+        {
+            return false;
+        }
+
+        task->client = new TcpClient(this);
+
+        connect(
+            task->client,
+            &TcpClient::segmentDataReceived,
+            this,
+            [this, i](const QByteArray& data)
+            {
+                onSegmentData(i, data);
+            }
+        );
+
+        connect(
+            task->client,
+            &TcpClient::segmentCompleted,
+            this,
+            [this, i]()
+            {
+                onSegmentCompleted(i);
+            }
+        );
+
+        connect(
+            task->client,
+            &TcpClient::serverErrorReceived,
+            this,
+            [this, i](quint8 errorCode)
+            {
+                failDownload(
+                    QString(
+                        "Segment %1 server error: %2"
+                    )
+                    .arg(i + 1)
+                    .arg(errorCode)
+                );
+            }
+        );
+
+        connect(
+            task->client,
+            &TcpClient::requestFailed,
+            this,
+            [this, i](const QString& reason)
+            {
+                failDownload(
+                    QString(
+                        "Segment %1 failed: %2"
+                    )
+                    .arg(i + 1)
+                    .arg(reason)
+                );
+            }
+        );
+
+        m_tasks.push_back(
+            std::move(task)
+        );
+    }
+
+    // Start independent asynchronous TCP requests.
+    for (auto& task : m_tasks)
+    {
+        Protocol::SegmentRequest request;
+
+        request.fileId = m_fileId;
+
+        request.offset = task->segment.offset;
+
+        request.length = task->segment.length;
+
+        if (!task->client->requestSegment(
+                m_address,
+                request))
+        {
+            return false;
+        }
+    }
+
+    emit downloadStarted(
+        m_fileSize,
+        static_cast<int>(m_tasks.size())
+    );
+
+    if (m_state == State::Downloading)
+    {
+        emit progressChanged(0, m_fileSize);
+    }
+
+    return true;
+}
+void DownloadManager::onSegmentData(
+    int index,
+    const QByteArray& data
+)
+{
+    if (m_state != State::Downloading)
+    {
+        return;
+    }
+
+    if (index < 0 ||
+        index >= static_cast<int>(m_tasks.size()))
+    {
+        failDownload("Invalid segment index");
+        return;
+    }
+
+    SegmentTask& task = *m_tasks[index];
+
+    if (task.completed)
+    {
+        failDownload(
+            "Received data for completed segment"
+        );
+
+        return;
+    }
+
+    if (data.isEmpty())
+    {
+        failDownload("Received empty data block");
+        return;
+    }
+
+    const quint64 blockSize =
+        static_cast<quint64>(data.size());
+
+    if (task.receivedBytes > task.segment.length ||
+        blockSize >
+            task.segment.length - task.receivedBytes)
+    {
+        failDownload(
+            "Received data exceeds segment length"
+        );
+
+        return;
+    }
+
+    if (m_receivedBytes > m_fileSize ||
+        blockSize > m_fileSize - m_receivedBytes)
+    {
+        failDownload(
+            "Received data exceeds total file size"
+        );
+
+        return;
+    }
+
+    if (!task.writer->writeBlock(data))
+    {
+        failDownload(
+            QString("Segment %1 write error: %2")
+                .arg(index + 1)
+                .arg(task.writer->errorString())
+        );
+
+        return;
+    }
+
+    task.receivedBytes += blockSize;
+
+    m_receivedBytes += blockSize;
+
+    emit progressChanged(
+        m_receivedBytes,
+        m_fileSize
+    );
+}
+
+void DownloadManager::onSegmentCompleted(
+    int index
+)
+{
+    if (m_state != State::Downloading)
+    {
+        return;
+    }
+
+    if (index < 0 ||
+        index >= static_cast<int>(m_tasks.size()))
+    {
+        failDownload("Invalid segment index");
+        return;
+    }
+
+    SegmentTask& task = *m_tasks[index];
+
+    if (task.completed)
+    {
+        failDownload(
+            "Duplicate segment completion"
+        );
+
+        return;
+    }
+
+    if (task.receivedBytes != task.segment.length)
+    {
+        failDownload(
+            QString("Segment %1 is incomplete")
+                .arg(index + 1)
+        );
+
+        return;
+    }
+
+    if (!task.writer->commit())
+    {
+        failDownload(
+            QString("Segment %1 commit error: %2")
+                .arg(index + 1)
+                .arg(task.writer->errorString())
+        );
+
+        return;
+    }
+
+    task.completed = true;
+
+    m_completedSegments++;
+
+    if (task.client != nullptr)
+    {
+        task.client->disconnect(this);
+
+        task.client->deleteLater();
+
+        task.client = nullptr;
+    }
+
+    emit segmentFinished(
+        index,
+        task.segment.length
+    );
+
+    if (m_state != State::Downloading)
+    {
+        return;
+    }
+
+    if (m_completedSegments ==
+        static_cast<int>(m_tasks.size()))
+    {
+        if (m_receivedBytes != m_fileSize)
+        {
+            failDownload(
+                "Total received size mismatch"
+            );
+
+            return;
+        }
+
+        m_state = State::Assembling;
+
+        QTimer::singleShot(
+            0,
+            this,
+            &DownloadManager::assembleFile
+        );
+    }
+}
+
+void DownloadManager::assembleFile()
+{
+    if (m_state != State::Assembling)
+    {
+        return;
+    }
+
+    if (m_tasks.size() !=
+        static_cast<std::size_t>(m_segments.size()))
+    {
+        failDownload("Invalid segment task count");
+        return;
+    }
+
+    if (m_receivedBytes != m_fileSize)
+    {
+        failDownload("Total received size mismatch");
+        return;
+    }
+
+    QSaveFile outputFile(m_outputPath);
+
+    outputFile.setDirectWriteFallback(false);
+
+    if (!outputFile.open(QIODevice::WriteOnly))
+    {
+        failDownload(
+            QString("Cannot open output file: %1")
+                .arg(outputFile.errorString())
+        );
+
+        return;
+    }
+
+    const auto assemblyFailed =
+        [this, &outputFile](const QString& reason)
+        {
+            outputFile.cancelWriting();
+
+            outputFile.commit();
+
+            failDownload(reason);
+        };
+
+    constexpr qint64 ASSEMBLY_BLOCK_SIZE =
+        64 * 1024;
+
+    quint64 totalWritten = 0;
+
+QCryptographicHash hash(
+QCryptographicHash::Sha256
+);
+
+    for (std::size_t i = 0;
+         i < m_tasks.size();
+         i++)
+    {
+        const SegmentTask& task = *m_tasks[i];
+
+        if (!task.completed)
+        {
+            assemblyFailed(
+                "Cannot assemble incomplete segment"
+            );
+
+            return;
+        }
+
+        if (task.segment.offset != totalWritten)
+        {
+            assemblyFailed(
+                "Invalid segment order or offset"
+            );
+
+            return;
+        }
+
+        QFile segmentFile(task.temporaryPath);
+
+        if (!segmentFile.open(QIODevice::ReadOnly))
+        {
+            assemblyFailed(
+                QString("Cannot open segment %1: %2")
+                    .arg(static_cast<int>(i + 1))
+                    .arg(segmentFile.errorString())
+            );
+
+            return;
+        }
+
+        const qint64 actualSize =
+            segmentFile.size();
+
+        if (actualSize < 0 ||
+            static_cast<quint64>(actualSize) !=
+                task.segment.length)
+        {
+            segmentFile.close();
+
+            assemblyFailed(
+                QString("Segment %1 size mismatch")
+                    .arg(static_cast<int>(i + 1))
+            );
+
+            return;
+        }
+
+        quint64 segmentWritten = 0;
+
+        while (segmentWritten < task.segment.length)
+        {
+            const quint64 remaining =
+                task.segment.length - segmentWritten;
+
+            const qint64 bytesToRead =
+                static_cast<qint64>(
+                    qMin(
+                        remaining,
+                        static_cast<quint64>(
+                            ASSEMBLY_BLOCK_SIZE
+                        )
+                    )
+                );
+
+            const QByteArray block =
+                segmentFile.read(bytesToRead);
+
+            if (block.size() != bytesToRead ||
+                segmentFile.error() != QFile::NoError)
+            {
+                segmentFile.close();
+
+                assemblyFailed(
+                    "Cannot read segment data"
+                );
+
+                return;
+            }
+
+            const quint64 blockSize =
+                static_cast<quint64>(block.size());
+
+            if (totalWritten > m_fileSize ||
+                blockSize > m_fileSize - totalWritten)
+            {
+                segmentFile.close();
+
+                assemblyFailed(
+                    "Assembled data exceeds file size"
+                );
+
+                return;
+            }
+
+            if (outputFile.write(block) != block.size())
+            {
+                const QString reason =
+                    outputFile.errorString();
+
+                segmentFile.close();
+
+                assemblyFailed(
+                    QString("Output write error: %1")
+                        .arg(reason)
+                );
+
+                return;
+            }
+	    hash.addData(block);
+
+            segmentWritten += blockSize;
+
+            totalWritten += blockSize;
+        }
+
+        if (segmentWritten != task.segment.length)
+        {
+            segmentFile.close();
+
+            assemblyFailed(
+                "Incomplete segment assembly"
+            );
+
+            return;
+        }
+
+        segmentFile.close();
+    }
+
+    if (totalWritten != m_fileSize)
+    {
+        assemblyFailed(
+            "Assembled file size mismatch"
+        );
+
+        return;
+    }
+
+m_state = State::Verifying;
+
+const QByteArray actualHash =
+    hash.result();
+
+qInfo().noquote()
+    << "Expected SHA-256:"
+    << m_expectedHash.toHex();
+
+qInfo().noquote()
+    << "Actual SHA-256:  "
+    << actualHash.toHex();
+
+if (actualHash != m_expectedHash)
+{
+    assemblyFailed(
+        "SHA-256 verification failed"
+    );
+
+    return;
+}
+
+qInfo() << "SHA-256 verification: PASS";
+
+if (!outputFile.commit())
+{
+    failDownload(
+        QString("Output file commit error: %1")
+            .arg(outputFile.errorString())
+    );
+
+    return;
+}
+
+finishDownload();
+}
+
+void DownloadManager::finishDownload()
+{
+    m_state = State::Completed;
+
+    const QString outputPath = m_outputPath;
+
+    const quint64 fileSize = m_fileSize;
+
+    cleanup();
+
+    m_state = State::Idle;
+
+    emit downloadCompleted(
+        outputPath,
+        fileSize
+    );
+}
+
+void DownloadManager::failDownload(
+    const QString& reason
+)
+{
+    if (m_state == State::Idle ||
+        m_state == State::Failed ||
+        m_state == State::Completed)
+    {
+        return;
+    }
+
+    m_state = State::Failed;
+
+    cleanup();
+
+    m_state = State::Idle;
+
+    emit downloadFailed(reason);
+}
+
+void DownloadManager::cancel()
+{
+    if (isBusy())
+    {
+        failDownload("Download cancelled");
+    }
+}
+
+void DownloadManager::cleanup()
+{
+    if (m_metadataClient != nullptr)
+    {
+        m_metadataClient->disconnect(this);
+
+        m_metadataClient->cancel();
+
+        m_metadataClient->deleteLater();
+
+        m_metadataClient = nullptr;
+    }
+
+    for (auto& task : m_tasks)
+    {
+        if (task->client != nullptr)
+        {
+            task->client->disconnect(this);
+
+            task->client->cancel();
+
+            task->client->deleteLater();
+
+            task->client = nullptr;
+        }
+
+        if (task->writer)
+        {
+            task->writer->cancel();
+        }
+    }
+
+    m_tasks.clear();
+
+    m_temporaryDirectory.reset();
+
+    m_segments.clear();
+}

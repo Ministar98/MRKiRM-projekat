@@ -6,7 +6,8 @@ SUBDIRS += \
     Server \
     CipherTests \
     ProtocolTests \
-    FileManagerTests
+    FileManagerTests \
+    SegmentPlannerTests
 
 CipherTests.file = Tests/CipherTests.pro
 
@@ -15,3 +16,6 @@ ProtocolTests.depends = CipherTests
 
 FileManagerTests.file = Tests/FileManagerTests.pro
 FileManagerTests.depends = ProtocolTests
+
+SegmentPlannerTests.file = Tests/SegmentPlannerTests.pro
+SegmentPlannerTests.depends = FileManagerTests

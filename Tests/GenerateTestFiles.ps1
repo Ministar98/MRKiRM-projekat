@@ -64,3 +64,28 @@ Get-ChildItem $directory -Filter "*.txt" |
 
 Write-Host ""
 Write-Host "Test file generation completed."
+# Additional F9 test files
+
+$testDirectory = Join-Path (Split-Path -Parent $PSScriptRoot) "TestFiles"
+
+[System.IO.File]::WriteAllText(
+    (Join-Path $testDirectory "Tiny.txt"),
+    "AbZ",
+    [System.Text.Encoding]::ASCII
+)
+
+$random = New-Object System.Random(12345)
+$alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+$buffer = New-Object byte[] 1000003
+
+for ($i = 0; $i -lt $buffer.Length; $i++) {
+    $buffer[$i] = [byte][char]$alphabet[$random.Next(52)]
+}
+
+[System.IO.File]::WriteAllBytes(
+    (Join-Path $testDirectory "RandomFile.txt"),
+    $buffer
+)
+
+Write-Host "Generated Tiny.txt: 3 bytes"
+Write-Host "Generated RandomFile.txt: 1000003 bytes"
