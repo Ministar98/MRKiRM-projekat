@@ -21,4 +21,4 @@ and Homophonic Encryption/Decryption.
 - QMake 3.1
 
 ## Development status
-F2 - Application protocol and communication diagrams defined.
+F3 - Qt applications and shared modules initialized.
