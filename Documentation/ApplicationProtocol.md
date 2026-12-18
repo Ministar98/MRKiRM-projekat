@@ -87,3 +87,103 @@ Neočekivani prekid veze pre završetka odgovora smatra se neuspešnim prenosom.
 - Dužina zahtevanog segmenta mora biti veća od nule.
 - Offset mora biti manji od veličine datoteke.
 - Dužina segmenta ne sme biti veća od razlike veličine
+---
+
+## Implementation and testing (F5)
+
+### Implemented modules
+
+| File | Responsibility |
+|---|---|
+| Common/protocol.h | Message types, data structures and public interface |
+| Common/protocol.cpp | Message creation, serialization, deserialization and validation |
+| Common/messageparser.h | TCP stream parser interface |
+| Common/messageparser.cpp | Message reconstruction and buffering |
+| Tests/ProtocolTests.pro | Qt Test project configuration |
+| Tests/tst_protocol.cpp | Automated protocol and parser tests |
+
+### Implementation details
+
+- All six application message types are implemented.
+- The application header occupies 5 bytes.
+- The maximum payload size is 4096 bytes.
+- The maximum application message size is 4101 bytes.
+- Multi-byte numerical fields use Big Endian byte order.
+- File size, segment offset and segment length use unsigned 64-bit integers.
+- Segment boundary validation prevents integer overflow.
+- File identifiers and file content are encrypted using the shared HomophonicCipher module.
+- Binary control fields and SHA-256 hashes are transmitted without homophonic encryption.
+
+### TCP stream parser
+
+Each TCP connection will use an independent MessageParser instance.
+
+The parser supports:
+
+- Complete messages.
+- Fragmented headers.
+- Fragmented payloads.
+- Multiple messages received together.
+- Complete messages followed by incomplete messages.
+- Byte-by-byte reception.
+- Invalid header detection.
+- Persistent error state and explicit reset.
+
+Incomplete messages are retained in the internal buffer until additional bytes arrive.
+
+Consumed bytes are removed after processing the received block.
+
+If an invalid header is detected, the parser clears its buffer, discards messages extracted during the current feed call and enters an error state.
+
+The network layer will be responsible for closing invalid connections, limiting socket read sizes and detecting incomplete messages upon disconnection.
+
+### Automated test results
+
+Date: 18.12.2026.
+
+Environment: Qt 5.12.11, MinGW GCC 7.3.0, 32-bit, Release.
+
+| Test | Result |
+|---|---|
+| testFileInfoRequest | PASS |
+| testFileInfoResponse | PASS |
+| testSegmentRequest | PASS |
+| testSegmentData | PASS |
+| testSegmentEnd | PASS |
+| testErrorMessage | PASS |
+| testBigEndian | PASS |
+| testPayloadLengths | PASS |
+| testInvalidHeaders | PASS |
+| testInvalidFileId | PASS |
+| testInvalidCiphertext | PASS |
+| testInvalidPayloads | PASS |
+| testSegmentBounds | PASS |
+| testCompleteMessage | PASS |
+| testFragmentedHeader | PASS |
+| testFragmentedPayload | PASS |
+| testCombinedMessages | PASS |
+| testPartialNextMessage | PASS |
+| testByteByByte | PASS |
+| testParserError | PASS |
+| testParserReset | PASS |
+| testValidThenInvalid | PASS |
+
+### Test summary
+
+| Test suite | Passed | Failed | Skipped | Execution time |
+|---|---:|---:|---:|---:|
+| ProtocolTests | 24 | 0 | 0 | 17 ms |
+| CipherTests | 12 | 0 | 0 | 37 ms |
+| Total | 36 | 0 | 0 | 54 ms |
+
+The total includes 32 functional tests and four Qt Test initialization and cleanup checks.
+
+All three applications and both test projects were successfully built.
+
+### Conclusion
+
+The application protocol and TCP stream parser passed all implemented unit tests.
+
+Actual TCP communication, simultaneous client connections, encrypted file transfer, connection termination and socket buffer management will be verified during subsequent implementation and integration phases.
+
+F5 implementation and unit testing: PASS.

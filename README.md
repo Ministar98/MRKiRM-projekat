@@ -21,4 +21,4 @@ and Homophonic Encryption/Decryption.
 - QMake 3.1
 
 ## Development status
-F4 - Homophonic cipher implemented and tested.
+F5 - Application protocol and message parser implemented and tested.
