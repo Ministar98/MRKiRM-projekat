@@ -3,4 +3,7 @@ TEMPLATE = subdirs
 SUBDIRS += \
     IPv4Client \
     IPv6Client \
-    Server
+    Server \
+    CipherTests
+
+CipherTests.file = Tests/CipherTests.pro
