@@ -148,3 +148,19 @@ The client transfer inactivity timeout was increased to 90000 milliseconds to su
 Detailed documentation: [Functional and Integration Testing](Documentation/FunctionalAndIntegrationTesting.md).
 
 **Status: Completed.**
+
+## F14 - Performance Analysis
+
+Status: Completed
+
+Validation:
+- 270/270 benchmark executions passed.
+- 90 measurement groups analyzed.
+- IPv4 and IPv6 tested.
+- Unlimited, per-connection and global rate limiting evaluated.
+- File sizes of 1 MiB, 5 MiB and 10 MiB tested.
+- Parallel connection counts from 1 to 16 evaluated.
+
+Documentation: [Performance Analysis](Documentation/PerformanceAnalysis.md)
+
+Benchmark scripts: Benchmarks/
