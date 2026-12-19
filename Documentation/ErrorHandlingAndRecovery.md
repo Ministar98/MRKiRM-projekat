@@ -126,7 +126,7 @@ The client uses the following timeout parameters:
 | Parameter | Value |
 |---|---:|
 | Connection timeout | 5000 ms |
-| Transfer inactivity timeout | 30000 ms |
+| Transfer inactivity timeout | 90000 ms |
 | Closing timeout | 5000 ms |
 
 The client detects connection failures, interrupted transfers and prolonged transfer inactivity.

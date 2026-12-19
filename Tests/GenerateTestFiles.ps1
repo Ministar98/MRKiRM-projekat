@@ -89,3 +89,32 @@ for ($i = 0; $i -lt $buffer.Length; $i++) {
 
 Write-Host "Generated Tiny.txt: 3 bytes"
 Write-Host "Generated RandomFile.txt: 1000003 bytes"
+# Additional F13 boundary test files
+
+Write-Host ""
+Write-Host "Generating F13 boundary test files"
+Write-Host "===================================="
+
+New-TestFile "SingleByte.txt" 1
+New-TestFile "BlockMinusOne.txt" 4095
+New-TestFile "ExactBlock.txt" 4096
+New-TestFile "BlockPlusOne.txt" 4097
+New-TestFile "TwoBlocks.txt" 8192
+New-TestFile "TwoBlocksPlusOne.txt" 8193
+New-TestFile "RateStress.txt" 131072
+
+Write-Host ""
+Write-Host "Final test file inventory"
+Write-Host "===================================="
+
+Get-ChildItem $directory -Filter "*.txt" |
+    Sort-Object Name |
+    ForEach-Object {
+        $hash = Get-FileHash $_.FullName -Algorithm SHA256
+
+        Write-Host "$($_.Name): $($_.Length) bytes"
+        Write-Host "SHA-256: $($hash.Hash)"
+    }
+
+Write-Host ""
+Write-Host "All F13 test files generated."

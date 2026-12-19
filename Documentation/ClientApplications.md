@@ -102,7 +102,7 @@ storing the complete segment in memory.
 |---|---|
 | TCP port | 27015 |
 | Connection timeout | 5000 ms |
-| Transfer inactivity timeout | 30000 ms |
+| Transfer inactivity timeout | 90000 ms |
 | Socket read buffer | 65536 bytes |
 | Socket read chunk | 8192 bytes |
 | Maximum application payload | 4096 bytes |

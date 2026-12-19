@@ -127,3 +127,24 @@ The regression total includes 16 QtTest initialization and cleanup entries.
 Documentation: [Error Handling and Recovery](Documentation/ErrorHandlingAndRecovery.md)
 
 Next phase: F13 - Complete Functional and Integration Tests.
+## F13 - Functional and Integration Testing
+
+Completed functional, regression, integration, boundary, concurrent client, long-run and manual GUI testing.
+
+| Test suite | Result |
+|---|---:|
+| Regression groups | 38/38 PASS |
+| QtTest entries | 121/121 PASS |
+| End-to-end testing | 60/60 PASS |
+| Boundary testing | 92/92 PASS |
+| Mixed client scenarios | 6/6 PASS |
+| Rate-limit integration | 26/26 PASS |
+| Long-run testing | 176/176 PASS |
+| Client inactivity timeout | 2/2 PASS |
+| Manual GUI testing | 7/7 PASS |
+
+The client transfer inactivity timeout was increased to 90000 milliseconds to support heavily contended global rate-limited transfers.
+
+Detailed documentation: [Functional and Integration Testing](Documentation/FunctionalAndIntegrationTesting.md).
+
+**Status: Completed.**

@@ -31,9 +31,9 @@ try {
 
     Write-Host "Client connected"
     Write-Host "No response will be sent"
-    Write-Host "Waiting for 40 seconds..."
+    Write-Host "Waiting for 100 seconds..."
 
-    Start-Sleep -Seconds 40
+    Start-Sleep -Seconds 100
 
     Write-Host "Timeout test server finished"
 }

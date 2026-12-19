@@ -17,7 +17,7 @@ namespace Constants
     constexpr int DEFAULT_RATE_LIMIT = 100 * 1024;
 
     constexpr int CONNECTION_TIMEOUT_MS = 5000;
-    constexpr int TRANSFER_TIMEOUT_MS = 30000;
+    constexpr int TRANSFER_TIMEOUT_MS = 90000;
 
     constexpr int SERVER_REQUEST_TIMEOUT_MS = 5000;
     constexpr int MAX_ACTIVE_CONNECTIONS = 64;
