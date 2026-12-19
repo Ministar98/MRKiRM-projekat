@@ -8,7 +8,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QTimer>
-
+#include <QStorageInfo>
 #include <limits>
 
 #include "constants.h"
@@ -74,22 +74,17 @@ bool DownloadManager::startDownload(
         return false;
     }
 
+    const quint64 generation = ++m_generation;
+
     m_address = address;
-
     m_fileId = fileId;
-
     m_outputPath = outputInfo.absoluteFilePath();
-
     m_requestedConnections = connectionCount;
 
     m_fileSize = 0;
-
     m_expectedHash.clear();
-
     m_receivedBytes = 0;
-
     m_completedSegments = 0;
-
     m_segments.clear();
 
     m_state = State::FetchingMetadata;
@@ -100,19 +95,30 @@ bool DownloadManager::startDownload(
         m_metadataClient,
         &TcpClient::fileInfoReceived,
         this,
-        &DownloadManager::onFileInfoReceived
+        [this, generation](
+            quint64 fileSize,
+            const QByteArray& sha256)
+        {
+            if (isCurrentGeneration(generation))
+            {
+                onFileInfoReceived(fileSize, sha256);
+            }
+        }
     );
 
     connect(
         m_metadataClient,
         &TcpClient::serverErrorReceived,
         this,
-        [this](quint8 errorCode)
+        [this, generation](quint8 errorCode)
         {
-            failDownload(
-                QString("Metadata server error: %1")
-                    .arg(errorCode)
-            );
+            if (isCurrentGeneration(generation))
+            {
+                failDownload(
+                    QString("Metadata server error: %1")
+                        .arg(errorCode)
+                );
+            }
         }
     );
 
@@ -120,18 +126,30 @@ bool DownloadManager::startDownload(
         m_metadataClient,
         &TcpClient::requestFailed,
         this,
-        [this](const QString& reason)
+        [this, generation](const QString& reason)
         {
-            failDownload(
-                QString("Metadata request failed: %1")
-                    .arg(reason)
-            );
+            if (isCurrentGeneration(generation))
+            {
+                failDownload(
+                    QString("Metadata request failed: %1")
+                        .arg(reason)
+                );
+            }
         }
     );
 
-    if (!m_metadataClient->requestFileInfo(
+    const bool started =
+        m_metadataClient->requestFileInfo(
             m_address,
-            m_fileId))
+            m_fileId
+        );
+
+    if (!isCurrentGeneration(generation))
+    {
+        return true;
+    }
+
+    if (!started)
     {
         m_state = State::Failed;
 
@@ -155,6 +173,8 @@ void DownloadManager::onFileInfoReceived(
         return;
     }
 
+    const quint64 generation = m_generation;
+
     if (sha256.size() != 32)
     {
         failDownload("Invalid SHA-256 metadata");
@@ -174,6 +194,14 @@ void DownloadManager::onFileInfoReceived(
 
     m_expectedHash = sha256;
 
+QString diskError;
+
+if (!checkDiskSpace(diskError))
+{
+    failDownload(diskError);
+
+    return;
+}
     if (m_metadataClient != nullptr)
     {
         m_metadataClient->disconnect(this);
@@ -192,12 +220,15 @@ void DownloadManager::onFileInfoReceived(
         return;
     }
 
-    emit metadataReceived(
-        m_fileSize,
-        m_expectedHash
-    );
+    const QByteArray metadataHash = m_expectedHash;
 
-    if (m_state != State::FetchingMetadata)
+emit metadataReceived(
+    m_fileSize,
+    metadataHash
+);
+
+    if (!isCurrentGeneration(generation) ||
+        m_state != State::FetchingMetadata)
     {
         return;
     }
@@ -206,18 +237,16 @@ void DownloadManager::onFileInfoReceived(
     {
         m_state = State::Assembling;
 
-        QTimer::singleShot(
-            0,
-            this,
-            &DownloadManager::assembleFile
-        );
+        scheduleAssembly();
 
         return;
     }
 
     m_state = State::Downloading;
 
-    if (!startSegments())
+    const bool started = startSegments();
+
+    if (isCurrentGeneration(generation) && !started)
     {
         failDownload("Cannot start segment transfers");
     }
@@ -231,6 +260,7 @@ bool DownloadManager::startSegments()
         return false;
     }
 
+    const quint64 generation = m_generation;
     const QFileInfo outputInfo(m_outputPath);
 
     const QString temporaryTemplate =
@@ -242,11 +272,15 @@ bool DownloadManager::startSegments()
         new QTemporaryDir(temporaryTemplate)
     );
 
-    if (!m_temporaryDirectory->isValid())
-    {
-        return false;
-    }
+if (!m_temporaryDirectory->isValid())
+{
+    failDownload(
+        QString("Cannot create temporary directory: %1")
+            .arg(m_temporaryDirectory->errorString())
+    );
 
+    return false;
+}
     m_tasks.reserve(m_segments.size());
 
     // Prepare all segment tasks before starting
@@ -268,103 +302,130 @@ bool DownloadManager::startSegments()
             new SegmentWriter
         );
 
-        if (!task->writer->open(
-                task->temporaryPath,
-                task->segment.length))
-        {
-            return false;
-        }
+if (!task->writer->open(
+        task->temporaryPath,
+        task->segment.length))
+{
+    const QString reason =
+        task->writer->errorString();
 
+    task.reset();
+
+    failDownload(
+        QString("Cannot open segment %1: %2")
+            .arg(i + 1)
+            .arg(reason)
+    );
+
+    return false;
+}
         task->client = new TcpClient(this);
 
-        connect(
-            task->client,
-            &TcpClient::segmentDataReceived,
-            this,
-            [this, i](const QByteArray& data)
-            {
-                onSegmentData(i, data);
-            }
-        );
+connect(
+    task->client,
+    &TcpClient::segmentDataReceived,
+    this,
+    [this, i, generation](const QByteArray& data)
+    {
+        if (isCurrentGeneration(generation))
+        {
+            onSegmentData(i, data);
+        }
+    }
+);
 
-        connect(
-            task->client,
-            &TcpClient::segmentCompleted,
-            this,
-            [this, i]()
-            {
-                onSegmentCompleted(i);
-            }
-        );
+connect(
+    task->client,
+    &TcpClient::segmentCompleted,
+    this,
+    [this, i, generation]()
+    {
+        if (isCurrentGeneration(generation))
+        {
+            onSegmentCompleted(i);
+        }
+    }
+);
 
-        connect(
-            task->client,
-            &TcpClient::serverErrorReceived,
-            this,
-            [this, i](quint8 errorCode)
-            {
-                failDownload(
-                    QString(
-                        "Segment %1 server error: %2"
-                    )
+connect(
+    task->client,
+    &TcpClient::serverErrorReceived,
+    this,
+    [this, i, generation](quint8 errorCode)
+    {
+        if (isCurrentGeneration(generation))
+        {
+            failDownload(
+                QString("Segment %1 server error: %2")
                     .arg(i + 1)
                     .arg(errorCode)
-                );
-            }
-        );
+            );
+        }
+    }
+);
 
-        connect(
-            task->client,
-            &TcpClient::requestFailed,
-            this,
-            [this, i](const QString& reason)
-            {
-                failDownload(
-                    QString(
-                        "Segment %1 failed: %2"
-                    )
+connect(
+    task->client,
+    &TcpClient::requestFailed,
+    this,
+    [this, i, generation](const QString& reason)
+    {
+        if (isCurrentGeneration(generation))
+        {
+            failDownload(
+                QString("Segment %1 failed: %2")
                     .arg(i + 1)
                     .arg(reason)
-                );
-            }
-        );
+            );
+        }
+    }
+);
 
         m_tasks.push_back(
             std::move(task)
         );
     }
 
-    // Start independent asynchronous TCP requests.
-    for (auto& task : m_tasks)
+// Start independent asynchronous TCP requests.
+for (std::size_t i = 0; i < m_tasks.size(); ++i)
+{
+    Protocol::SegmentRequest request;
+
+    request.fileId = m_fileId;
+    request.offset = m_tasks[i]->segment.offset;
+    request.length = m_tasks[i]->segment.length;
+
+    TcpClient* client = m_tasks[i]->client;
+
+    const bool started =
+        client->requestSegment(m_address, request);
+
+    if (!isCurrentGeneration(generation) ||
+        m_state != State::Downloading)
     {
-        Protocol::SegmentRequest request;
-
-        request.fileId = m_fileId;
-
-        request.offset = task->segment.offset;
-
-        request.length = task->segment.length;
-
-        if (!task->client->requestSegment(
-                m_address,
-                request))
-        {
-            return false;
-        }
+        return true;
     }
 
-    emit downloadStarted(
-        m_fileSize,
-        static_cast<int>(m_tasks.size())
-    );
-
-    if (m_state == State::Downloading)
+    if (!started)
     {
-        emit progressChanged(0, m_fileSize);
+        return false;
     }
-
-    return true;
 }
+
+emit downloadStarted(
+    m_fileSize,
+    static_cast<int>(m_tasks.size())
+);
+
+if (isCurrentGeneration(generation) &&
+    m_state == State::Downloading)
+{
+    emit progressChanged(0, m_fileSize);
+}
+
+return true;
+}
+
 void DownloadManager::onSegmentData(
     int index,
     const QByteArray& data
@@ -374,6 +435,7 @@ void DownloadManager::onSegmentData(
     {
         return;
     }
+    const quint64 generation = m_generation;
 
     if (index < 0 ||
         index >= static_cast<int>(m_tasks.size()))
@@ -444,6 +506,12 @@ void DownloadManager::onSegmentData(
         task.segment.length
     );
 
+    if (!isCurrentGeneration(generation) ||
+        m_state != State::Downloading)
+    {
+        return;
+    }
+
     emit progressChanged(
         m_receivedBytes,
         m_fileSize
@@ -458,6 +526,7 @@ void DownloadManager::onSegmentCompleted(
     {
         return;
     }
+    const quint64 generation = m_generation;
 
     if (index < 0 ||
         index >= static_cast<int>(m_tasks.size()))
@@ -516,7 +585,8 @@ void DownloadManager::onSegmentCompleted(
         task.segment.length
     );
 
-    if (m_state != State::Downloading)
+    if (!isCurrentGeneration(generation) ||
+        m_state != State::Downloading)
     {
         return;
     }
@@ -535,11 +605,7 @@ void DownloadManager::onSegmentCompleted(
 
         m_state = State::Assembling;
 
-        QTimer::singleShot(
-            0,
-            this,
-            &DownloadManager::assembleFile
-        );
+        scheduleAssembly();
     }
 }
 
@@ -826,6 +892,8 @@ void DownloadManager::cancel()
 
 void DownloadManager::cleanup()
 {
+    ++m_generation;
+
     if (m_metadataClient != nullptr)
     {
         m_metadataClient->disconnect(this);
@@ -856,9 +924,100 @@ void DownloadManager::cleanup()
         }
     }
 
-    m_tasks.clear();
+m_tasks.clear();
 
-    m_temporaryDirectory.reset();
+if (m_temporaryDirectory &&
+    m_temporaryDirectory->isValid())
+{
+    const QString temporaryPath =
+        m_temporaryDirectory->path();
 
-    m_segments.clear();
+    if (!m_temporaryDirectory->remove())
+    {
+        qWarning().noquote()
+            << "Cannot remove temporary directory:"
+            << temporaryPath;
+    }
+}
+
+m_temporaryDirectory.reset();
+
+m_segments.clear();
+}
+bool DownloadManager::isCurrentGeneration(
+    quint64 generation
+) const
+{
+    return generation == m_generation;
+}
+
+void DownloadManager::scheduleAssembly()
+{
+    const quint64 generation = m_generation;
+
+    QTimer::singleShot(
+        0,
+        this,
+        [this, generation]()
+        {
+            if (isCurrentGeneration(generation) &&
+                m_state == State::Assembling)
+            {
+                assembleFile();
+            }
+        }
+    );
+}
+bool DownloadManager::checkDiskSpace(
+    QString& reason
+) const
+{
+    reason.clear();
+
+    const QFileInfo outputInfo(m_outputPath);
+
+    const QStorageInfo storage(
+        outputInfo.dir().absolutePath()
+    );
+
+    if (!storage.isValid() || !storage.isReady())
+    {
+        qWarning() << "Cannot determine available disk space";
+
+        return true;
+    }
+
+    if (storage.isReadOnly())
+    {
+        reason = "Output storage is read-only";
+
+        return false;
+    }
+
+    const qint64 available = storage.bytesAvailable();
+
+    if (available < 0)
+    {
+        qWarning() << "Available disk space is unknown";
+
+        return true;
+    }
+
+    const quint64 availableBytes =
+        static_cast<quint64>(available);
+
+    if (m_fileSize > availableBytes / 2)
+    {
+        reason = QString(
+            "Insufficient disk space. "
+            "Required: %1 bytes. "
+            "Available: %2 bytes."
+        )
+        .arg(m_fileSize * 2)
+        .arg(availableBytes);
+
+        return false;
+    }
+
+    return true;
 }

@@ -78,14 +78,15 @@ bool SegmentWriter::writeBlock(
     const qint64 written =
         m_file.write(data);
 
-    if (written != data.size())
-    {
-        m_error = m_file.errorString();
+if (written != data.size() ||
+    m_file.error() != QFileDevice::NoError)
+{
+    m_error = QString("File write failed: %1")
+        .arg(m_file.errorString());
 
-        cancel();
-        return false;
-    }
-
+    cancel();
+    return false;
+}
     m_writtenBytes += blockSize;
 
     return true;

@@ -36,6 +36,10 @@ private slots:
     void onDisconnected();
     void onBytesWritten(qint64 bytes);
     void sendNextBlocks();
+    void onRequestTimeout();
+    void onTransferTimeout();
+    void onClosingTimeout();
+    void onSocketError(QAbstractSocket::SocketError error);
 
 private:
     void processMessage(
@@ -61,6 +65,7 @@ private:
     void closeConnection();
     void abortConnection();
     void scheduleTransfer(int delayMs = 0);
+    void cleanupResources();
 
     bool tryConsumeTokens(quint64 bytes);
 
@@ -79,6 +84,12 @@ private:
     GlobalRateLimiter* m_globalRateLimiter;
 
     QTimer m_transferTimer;
+
+    QTimer m_requestTimer;
+
+    QTimer m_transferWatchdog;
+
+    QTimer m_closingTimer;
 
     MessageParser m_parser;
 

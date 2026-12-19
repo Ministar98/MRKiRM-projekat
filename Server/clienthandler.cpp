@@ -37,7 +37,37 @@ ClientHandler::ClientHandler(
         &ClientHandler::sendNextBlocks
     );
 
-    Q_ASSERT(m_socket != nullptr);
+m_requestTimer.setSingleShot(true);
+
+m_requestTimer.setTimerType(Qt::PreciseTimer);
+
+connect(
+    &m_requestTimer,
+    &QTimer::timeout,
+    this,
+    &ClientHandler::onRequestTimeout
+);
+
+m_transferWatchdog.setSingleShot(true);
+m_transferWatchdog.setTimerType(Qt::PreciseTimer);
+
+connect(
+    &m_transferWatchdog,
+    &QTimer::timeout,
+    this,
+    &ClientHandler::onTransferTimeout
+);
+
+m_closingTimer.setSingleShot(true);
+m_closingTimer.setTimerType(Qt::PreciseTimer);
+
+connect(
+    &m_closingTimer,
+    &QTimer::timeout,
+    this,
+    &ClientHandler::onClosingTimeout
+);
+
     Q_ASSERT(m_socket != nullptr);
 
     m_socket->setParent(this);
@@ -63,6 +93,16 @@ ClientHandler::ClientHandler(
         this,
         &ClientHandler::onBytesWritten
     );
+
+    connect(
+    m_socket,
+    QOverload<QAbstractSocket::SocketError>::of(
+        &QAbstractSocket::error
+    ),
+    this,
+    &ClientHandler::onSocketError,
+    Qt::QueuedConnection
+    );
 }
 
 void ClientHandler::start()
@@ -78,6 +118,10 @@ void ClientHandler::start()
         onDisconnected();
         return;
     }
+
+m_requestTimer.start(
+    Constants::SERVER_REQUEST_TIMEOUT_MS
+);
 
     if (m_socket->bytesAvailable() > 0)
     {
@@ -154,6 +198,7 @@ void ClientHandler::processMessage(
     }
 
     m_requestReceived = true;
+    m_requestTimer.stop();
 
     switch (message.type)
     {
@@ -290,10 +335,19 @@ void ClientHandler::scheduleTransfer(int delayMs)
 
 void ClientHandler::onBytesWritten(qint64 bytes)
 {
-    Q_UNUSED(bytes);
-
     if (m_transferActive && !m_closing)
     {
+        if (m_socket->bytesToWrite() == 0)
+        {
+            m_transferWatchdog.stop();
+        }
+        else if (bytes > 0)
+        {
+            m_transferWatchdog.start(
+                Constants::SERVER_TRANSFER_TIMEOUT_MS
+            );
+        }
+
         scheduleTransfer();
     }
 }
@@ -475,7 +529,21 @@ bool ClientHandler::sendMessage(
     const qint64 written =
         m_socket->write(data);
 
-    return written == data.size();
+    if (written != data.size())
+    {
+       return false;
+    }
+
+    if (m_transferActive && !m_closing &&
+       m_socket->bytesToWrite() > 0 &&
+       !m_transferWatchdog.isActive())
+    {
+    m_transferWatchdog.start(
+        Constants::SERVER_TRANSFER_TIMEOUT_MS
+    );
+    }
+
+    return true;
 }
 
 void ClientHandler::sendError(
@@ -507,21 +575,14 @@ void ClientHandler::sendError(
 
 void ClientHandler::closeConnection()
 {
-    if (m_closing)
+    if (m_finished || m_closing)
     {
         return;
     }
 
     m_closing = true;
-    m_transferActive = false;
-    m_transferScheduled = false;
-    m_transferTimer.stop();
-    releaseRateLimiter();
 
-    if (m_file.isOpen())
-    {
-        m_file.close();
-    }
+    cleanupResources();
 
     if (m_socket->state() ==
         QAbstractSocket::UnconnectedState)
@@ -529,6 +590,10 @@ void ClientHandler::closeConnection()
         onDisconnected();
         return;
     }
+
+    m_closingTimer.start(
+        Constants::SERVER_CLOSING_TIMEOUT_MS
+    );
 
     m_socket->disconnectFromHost();
 }
@@ -541,24 +606,19 @@ void ClientHandler::abortConnection()
     }
 
     m_closing = true;
-    m_transferActive = false;
-    m_transferScheduled = false;
 
-    if (m_file.isOpen())
-    {
-        m_file.close();
-    }
+    cleanupResources();
 
     qWarning() << "Connection aborted";
 
-    if (m_socket->state() ==
-        QAbstractSocket::UnconnectedState)
+    m_socket->abort();
+
+    if (!m_finished &&
+        m_socket->state() ==
+            QAbstractSocket::UnconnectedState)
     {
         onDisconnected();
-        return;
     }
-
-    m_socket->abort();
 }
 
 void ClientHandler::onDisconnected()
@@ -570,13 +630,8 @@ void ClientHandler::onDisconnected()
 
     m_finished = true;
     m_closing = true;
-    m_transferActive = false;
-    m_transferScheduled = false;
 
-    if (m_file.isOpen())
-    {
-        m_file.close();
-    }
+    cleanupResources();
 
     if (m_remainingBytes > 0)
     {
@@ -596,11 +651,10 @@ void ClientHandler::onDisconnected()
 
     emit finished();
 }
+
 ClientHandler::~ClientHandler()
 {
-    m_transferTimer.stop();
-
-    releaseRateLimiter();
+    cleanupResources();
 }
 
 bool ClientHandler::tryConsumeTokens(quint64 bytes)
@@ -662,4 +716,100 @@ void ClientHandler::releaseRateLimiter()
     {
         m_globalRateLimiter->removeClient(this);
     }
+}
+void ClientHandler::onRequestTimeout()
+{
+    if (m_finished ||
+        m_closing ||
+        m_requestReceived)
+    {
+        return;
+    }
+
+    qWarning()
+        << "Request timeout:"
+        << m_socket->peerAddress().toString()
+        << m_socket->peerPort();
+
+    abortConnection();
+}
+void ClientHandler::onTransferTimeout()
+{
+    if (m_finished ||
+        m_closing ||
+        !m_transferActive ||
+        m_socket->bytesToWrite() == 0)
+    {
+        return;
+    }
+
+    qWarning()
+        << "Transfer timeout:"
+        << m_socket->peerAddress().toString()
+        << m_socket->peerPort()
+        << "Remaining unqueued bytes:"
+        << m_remainingBytes
+        << "Pending bytes:"
+        << m_socket->bytesToWrite();
+
+    abortConnection();
+}
+
+void ClientHandler::onClosingTimeout()
+{
+    if (m_finished || !m_closing)
+    {
+        return;
+    }
+
+    qWarning()
+        << "Closing timeout:"
+        << m_socket->peerAddress().toString()
+        << m_socket->peerPort();
+
+    abortConnection();
+}
+void ClientHandler::cleanupResources()
+{
+    m_transferActive = false;
+    m_transferScheduled = false;
+
+    m_transferTimer.stop();
+    m_requestTimer.stop();
+    m_transferWatchdog.stop();
+    m_closingTimer.stop();
+
+    releaseRateLimiter();
+
+    if (m_file.isOpen())
+    {
+        m_file.close();
+    }
+}
+void ClientHandler::onSocketError(
+    QAbstractSocket::SocketError error)
+{
+    if (m_finished)
+    {
+        return;
+    }
+
+    if (error ==
+        QAbstractSocket::RemoteHostClosedError)
+    {
+        if (m_socket->state() ==
+            QAbstractSocket::UnconnectedState)
+        {
+            onDisconnected();
+        }
+
+        return;
+    }
+
+    qWarning()
+        << "Socket error:"
+        << static_cast<int>(error)
+        << m_socket->errorString();
+
+    abortConnection();
 }

@@ -89,3 +89,41 @@ Existing CLI functionality remains supported.
 F11 regression testing: 142/142 PASS.
 
 See [Graphical User Interfaces](Documentation/GraphicalUserInterfaces.md) for implementation details and test results.
+
+## F12 - Error Handling and Recovery
+
+Status: Completed
+
+Implemented:
+
+- Server request timeout (5 seconds).
+- Maximum of 64 active server connections.
+- Server transfer watchdog (30 seconds).
+- Server and client closing timeouts (5 seconds).
+- Centralized server resource cleanup.
+- Improved TCP socket error handling.
+- Request and download generation tracking.
+- Safe download cancellation and subsequent retry.
+- Disk space validation before segment downloading.
+- Improved file system error reporting.
+- Safe output file replacement and temporary storage cleanup.
+- Additional automated negative and recovery tests.
+
+Validation:
+
+- QtTest applications: 121/121 PASS.
+- Network regression: 52/52 PASS.
+- Transfer timeout: 2/2 PASS.
+- Closing timeout: 8/8 PASS.
+- Abrupt disconnection and recovery: 4/4 PASS.
+- Simulated server responses: 16/16 PASS.
+- Complete download failure scenarios: 3/3 PASS.
+- Final regression: 206/206 PASS.
+- No failed final regression checks.
+- Final build completed without reported compiler errors or warnings.
+
+The regression total includes 16 QtTest initialization and cleanup entries.
+
+Documentation: [Error Handling and Recovery](Documentation/ErrorHandlingAndRecovery.md)
+
+Next phase: F13 - Complete Functional and Integration Tests.

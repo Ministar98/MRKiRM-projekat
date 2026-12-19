@@ -83,6 +83,10 @@ bool ConnectionManager::start()
         << "File directory:"
         << m_fileManager.rootDirectory();
 
+    qInfo()
+        << "Maximum active connections:"
+        << Constants::MAX_ACTIVE_CONNECTIONS;
+
     return true;
 }
 
@@ -102,6 +106,27 @@ void ConnectionManager::onNewConnection()
         {
             continue;
         }
+
+if (activeConnectionCount() >=
+    Constants::MAX_ACTIVE_CONNECTIONS)
+{
+    qWarning()
+        << "Connection rejected:"
+        << "Maximum active connections reached"
+        << activeConnectionCount();
+
+    emit logMessage(
+        QString(
+            "Connection rejected: "
+            "maximum active connections (%1) reached"
+        ).arg(Constants::MAX_ACTIVE_CONNECTIONS)
+    );
+
+    socket->abort();
+    socket->deleteLater();
+
+    continue;
+}
 
         ClientHandler* handler =
             new ClientHandler(

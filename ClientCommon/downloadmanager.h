@@ -84,6 +84,7 @@ private:
         Completed,
         Failed
     };
+    bool checkDiskSpace(QString& reason) const;
 
     struct SegmentTask
     {
@@ -116,6 +117,10 @@ private:
 
     void assembleFile();
 
+    void scheduleAssembly();
+
+    bool isCurrentGeneration(quint64 generation) const;
+
     void finishDownload();
 
     void failDownload(
@@ -125,6 +130,8 @@ private:
     void cleanup();
 
     State m_state = State::Idle;
+
+    quint64 m_generation = 0;
 
     QHostAddress m_address;
 

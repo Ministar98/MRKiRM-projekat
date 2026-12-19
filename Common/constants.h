@@ -18,6 +18,13 @@ namespace Constants
 
     constexpr int CONNECTION_TIMEOUT_MS = 5000;
     constexpr int TRANSFER_TIMEOUT_MS = 30000;
+
+    constexpr int SERVER_REQUEST_TIMEOUT_MS = 5000;
+    constexpr int MAX_ACTIVE_CONNECTIONS = 64;
+
+    constexpr int SERVER_TRANSFER_TIMEOUT_MS = 30000;
+    constexpr int SERVER_CLOSING_TIMEOUT_MS = 5000;
+    constexpr int CLIENT_CLOSING_TIMEOUT_MS = 5000;
 }
 
 #endif // CONSTANTS_H

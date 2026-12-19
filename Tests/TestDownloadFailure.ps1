@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet("Interrupted", "WrongHash")]
+    [ValidateSet("Interrupted", "WrongHash", "InsufficientDiskSpace")]
     [string]$Scenario
 )
 
@@ -97,10 +97,20 @@ try {
             throw "Expected FILE_INFO_REQ"
         }
 
-        # File size = 8 bytes
-        # SHA-256 = intentionally incorrect (32 zero bytes)
-        $metadata = New-Object byte[] 40
-        $metadata[7] = 8
+# FILE_INFO_RESP: 8-byte size + 32-byte SHA-256
+$metadata = New-Object byte[] 40
+
+if ($Scenario -eq "InsufficientDiskSpace") {
+    # File size = 2^60 bytes (1 EiB)
+    # Big-endian representation
+    $metadata[0] = 16
+
+    Write-Host "Simulating file size of 1 EiB"
+}
+else {
+    # File size = 8 bytes
+    $metadata[7] = 8
+}
 
         Send-Frame $stream 2 $metadata
 
@@ -109,6 +119,29 @@ try {
     finally {
         $client.Close()
     }
+if ($Scenario -eq "InsufficientDiskSpace") {
+    Write-Host "Checking that no segment requests arrive"
+
+    $timer = [System.Diagnostics.Stopwatch]::StartNew()
+
+    while ($timer.ElapsedMilliseconds -lt 5000) {
+        if ($listener.Pending()) {
+            $unexpectedClient = $listener.AcceptTcpClient()
+            $unexpectedClient.Close()
+
+            throw "FAIL: Unexpected segment connection"
+        }
+
+        Start-Sleep -Milliseconds 50
+    }
+
+    $timer.Stop()
+
+    Write-Host "PASS: No segment connections established"
+    Write-Host "Client must report insufficient disk space"
+
+    return
+}
 
     # Segment connection
     $client = $listener.AcceptTcpClient()

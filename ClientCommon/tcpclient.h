@@ -87,6 +87,7 @@ private:
 
     State m_state = State::Idle;
 
+    quint64 m_requestGeneration = 0;
     quint64 m_expectedBytes = 0;
     quint64 m_receivedBytes = 0;
 };

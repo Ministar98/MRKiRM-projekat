@@ -5,7 +5,7 @@ TcpClient::TcpClient(QObject* parent)
     : QObject(parent)
 {
     m_timer.setSingleShot(true);
-
+    m_timer.setTimerType(Qt::PreciseTimer);
     m_socket.setReadBufferSize(64 * 1024);
 
     connect(
@@ -91,6 +91,7 @@ bool TcpClient::startRequest(
         return false;
     }
 
+    ++m_requestGeneration;
     m_parser.reset();
 
     m_request = message;
@@ -138,17 +139,28 @@ void TcpClient::onConnected()
     m_timer.start(
         Constants::TRANSFER_TIMEOUT_MS);
 
-    const qint64 written = m_socket.write(data);
+const quint64 generation = m_requestGeneration;
 
-    if (written != data.size())
-    {
-        failRequest("Request transmission failed");
-        return;
-    }
+const qint64 written = m_socket.write(data);
+
+if (generation != m_requestGeneration ||
+    m_state == State::Idle ||
+    m_state == State::Closing)
+{
+    return;
+}
+
+if (written != data.size())
+{
+    failRequest("Request transmission failed");
+    return;
+}
 }
 
 void TcpClient::onReadyRead()
 {
+    const quint64 generation = m_requestGeneration;
+
     while ((m_state == State::WaitingForFileInfo ||
             m_state == State::ReceivingSegment) &&
            m_socket.bytesAvailable() > 0)
@@ -198,7 +210,8 @@ void TcpClient::onReadyRead()
 
             processMessage(message);
 
-            if (m_state == State::Idle ||
+            if (generation != m_requestGeneration ||
+                m_state == State::Idle ||
                 m_state == State::Closing)
             {
                 return;
@@ -334,11 +347,17 @@ void TcpClient::finishRequest()
 
     m_state = State::Closing;
 
+    m_timer.start(
+        Constants::CLIENT_CLOSING_TIMEOUT_MS
+    );
+
     m_socket.disconnectFromHost();
 
     if (m_socket.state() ==
         QAbstractSocket::UnconnectedState)
     {
+        m_timer.stop();
+
         m_state = State::Idle;
     }
 }
@@ -381,9 +400,16 @@ void TcpClient::onDisconnected()
         return;
     }
 
+    const quint64 generation = m_requestGeneration;
+
     if (m_socket.bytesAvailable() > 0)
     {
         onReadyRead();
+    }
+
+    if (generation != m_requestGeneration)
+    {
+        return;
     }
 
     if (m_state == State::Idle ||
@@ -399,13 +425,15 @@ void TcpClient::onDisconnected()
     if (m_parser.bufferedBytes() > 0)
     {
         failRequest(
-            "Connection closed with incomplete message");
+            "Connection closed with incomplete message"
+        );
 
         return;
     }
 
     failRequest(
-        "Server disconnected before request completion");
+        "Server disconnected before request completion"
+    );
 }
 
 void TcpClient::onSocketError(
@@ -434,18 +462,41 @@ void TcpClient::onTimeout()
     {
         failRequest("Connection timeout");
     }
-    else if (m_state == State::WaitingForFileInfo ||
-             m_state == State::ReceivingSegment)
+    else if (
+        m_state == State::WaitingForFileInfo ||
+        m_state == State::ReceivingSegment)
     {
         failRequest("Transfer inactivity timeout");
+    }
+    else if (m_state == State::Closing)
+    {
+        m_socket.abort();
+
+        m_parser.reset();
+
+        m_state = State::Idle;
     }
 }
 
 void TcpClient::cancel()
 {
-    if (m_state != State::Idle &&
-        m_state != State::Closing)
+    if (m_state == State::Idle)
     {
-        failRequest("Request cancelled");
+        return;
     }
+
+    if (m_state == State::Closing)
+    {
+        m_timer.stop();
+
+        m_socket.abort();
+
+        m_parser.reset();
+
+        m_state = State::Idle;
+
+        return;
+    }
+
+    failRequest("Request cancelled");
 }

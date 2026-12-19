@@ -9,7 +9,9 @@ SUBDIRS += \
     FileManagerTests \
     SegmentPlannerTests \
     RateLimiterTests \
-    GlobalRateLimiterTests
+    GlobalRateLimiterTests \
+    SegmentWriterTests \
+    DownloadManagerTests
 
 CipherTests.file = Tests/CipherTests.pro
 
@@ -27,3 +29,9 @@ RateLimiterTests.depends = SegmentPlannerTests
 
 GlobalRateLimiterTests.file = Tests/GlobalRateLimiterTests.pro
 GlobalRateLimiterTests.depends = RateLimiterTests
+
+SegmentWriterTests.file = Tests/SegmentWriterTests.pro
+SegmentWriterTests.depends = GlobalRateLimiterTests
+
+DownloadManagerTests.file = Tests/DownloadManagerTests.pro
+DownloadManagerTests.depends = SegmentWriterTests
