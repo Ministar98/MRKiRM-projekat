@@ -276,7 +276,9 @@ Concurrent transfer regression:
 - Elapsed time: 1.7856015 seconds
 - Result: 16/16 PASS
 
-## 12. Known Limitations
+## 12. Limitations at the End of F10
+
+## 12. Limitations at the End of F10
 
 - Timer scheduling introduces timing overhead.
 - Bucket capacity limits short-term bursts.
@@ -288,13 +290,19 @@ Concurrent transfer regression:
 - Forced client termination may leave temporary
   files requiring cleanup.
 - Preliminary measurements are not final benchmarks.
-- Mermaid chart rendering has not been verified.
+- Mermaid chart rendering had not been verified.
 
-Temporary file recovery will be addressed in F12.
+These limitations describe the project state at the
+completion of F10.
 
-Repeated performance measurements, aggregate
-throughput analysis and final graphs will be
-completed in F14.
+Subsequent development addressed several of these areas:
+- F12 introduced additional error handling and recovery.
+- F14 introduced repeated performance measurements,
+  aggregate throughput analysis and final benchmark graphs.
+
+The preliminary measurements in this document are
+preserved as historical F10 results. Final benchmark
+results are documented in PerformanceAnalysis.md.
 
 ## 13. Conclusion
 

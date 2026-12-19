@@ -65,9 +65,10 @@ stateDiagram-v2
 
 ## Napomena
 
-Svaki Client Handler nezavisno obradjuje jednu TCP vezu.
+Svaki Client Handler nezavisno obrađuje jednu TCP konekciju i jedan zahtev.
 
-Rate Limiter kontrolise slanje blokova bez blokiranja ostalih klijenata.
+Rate Limiter kontroliše brzinu slanja podataka. U režimu Global koristi zajednički Token Bucket i FIFO raspoređivanje zahteva, dok režim Per-Connection primenjuje ograničenje na pojedinačne konekcije.
 
-Mermaid dijagrami predstavljaju logicke modele stanja koji ce
-posluziti kao osnova za formalne SDL dijagrame.
+Prikazani dijagrami predstavljaju logičke modele stanja glavnih komponenti klijenta i servera. Ne prikazuju sve interne operacije, vremenska ograničenja i mehanizme oporavka.
+
+Dijagrami dokumentuju implementirano ponašanje sistema nakon završenih faza razvoja.

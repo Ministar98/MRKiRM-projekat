@@ -148,12 +148,19 @@ Elapsed time: 2.027959 seconds.
 | SHA-256 verification | PASS | PASS |
 | Byte-for-byte comparison | PASS | PASS |
 
-## 9. Known limitations
+## 9. Limitations at the End of F11
 
-- File assembly and final hash verification are synchronous operations and may temporarily affect GUI responsiveness for large files.
-- The server connection table displays TCP connection status rather than detailed transfer states.
-- Additional error handling and recovery improvements are planned for phase F12.
-- Formal performance analysis is planned for phase F14.
+- File assembly and final hash verification are synchronous
+  operations and may temporarily affect GUI responsiveness
+  for large files.
+- The server connection table displays TCP connection status
+  rather than detailed transfer states.
+
+These limitations describe the project state at the completion
+of F11.
+
+Subsequent development introduced additional error handling
+and recovery in F12 and formal performance benchmarking in F14.
 
 ## 10. Conclusion
 

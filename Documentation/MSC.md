@@ -78,6 +78,10 @@ sequenceDiagram
 
 Isti aplikativni protokol koristi se za IPv4 i IPv6 komunikaciju.
 
-Svaki Segment Worker koristi zasebnu TCP vezu.
+Svaki paralelni segment prenosi se preko zasebne TCP konekcije. Broj paralelnih konekcija određuje klijent i može biti od 1 do 16.
 
-Redosled zavrsetka segmenata nije unapred definisan.
+Prikazani dijagram paralelnog preuzimanja predstavlja pojednostavljen primer sa dve konekcije. U stvarnoj implementaciji broj segmenata i njihov redosled završetka zavise od veličine datoteke i izabranog broja konekcija.
+
+Enkripcija se primenjuje na podržani sadržaj aplikativnih poruka pre slanja, dok se dekripcija obavlja na prijemnoj strani. Zaglavlja, numerička kontrolna polja i SHA-256 vrednosti ne enkriptuju se homofonom šifrom.
+
+Dijagrami prikazuju logički tok komunikacije, a ne sve interne operacije, vremenska ograničenja i mehanizme oporavka.

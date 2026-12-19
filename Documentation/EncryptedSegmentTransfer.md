@@ -193,7 +193,7 @@ Qt Test totals include initialization and cleanup methods.
 Additional manual positive and negative tests
 are not included in this total.
 
-## 11. Current Limitations
+## 11. Limitations at the End of F8
 
 - Automatic parallel downloading is not implemented.
 - Automatic file reconstruction is not implemented.
@@ -207,8 +207,10 @@ are not included in this total.
 - Source files are expected to remain unchanged
   during transfer.
 
-These limitations will be addressed or evaluated
-in subsequent development phases.
+These limitations describe the project state at the completion
+of F8. Several of them were addressed in subsequent development
+phases, including F9 - Parallel File Downloading,
+F10 - Server Rate Limiting and F12 - Error Handling and Recovery.
 
 ## 12. Conclusion
 
@@ -218,4 +220,5 @@ and concurrent IPv4/IPv6 client support.
 
 All planned F8 tests passed.
 
-The system is ready for F9 - Parallel File Downloading.
+This milestone established the foundation for subsequent
+development phases, beginning with F9 - Parallel File Downloading.

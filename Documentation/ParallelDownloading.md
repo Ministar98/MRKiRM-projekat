@@ -180,7 +180,7 @@ Qt Test totals include initialization and cleanup checks.
 
 The concurrent transfer test verified 10485760 bytes using eight IPv4 and eight IPv6 client processes in 1.7147571 seconds.
 
-## 11. Limitations and future work
+## 11. Limitations at the End of F9
 
 - Server-side rate limiting is not implemented yet.
 - Current measurements are preliminary functional measurements, not controlled performance benchmarks.
@@ -188,7 +188,12 @@ The concurrent transfer test verified 10485760 bytes using eight IPv4 and eight 
 - File reconstruction and hashing currently execute synchronously.
 - Temporary segments and reconstructed output require additional disk space.
 - Failure injection tests currently use one IPv4 segment connection.
-- Advanced recovery and graphical user interfaces will be implemented in later phases.
+- Advanced error recovery and graphical user interfaces were not yet implemented at the end of F9.
+
+These limitations describe the project state at the completion
+of F9. Subsequent phases introduced server rate limiting (F10),
+graphical user interfaces (F11) and error handling and recovery (F12).
+Performance benchmarking was added in F14.
 
 ## 12. Conclusion
 

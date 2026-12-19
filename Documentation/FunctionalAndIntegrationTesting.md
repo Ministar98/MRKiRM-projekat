@@ -259,20 +259,20 @@ Port 27015 must be available before starting the automated runner.
 
 ## 14. Testing Limitations
 
-- Network tests were performed on local loopback interfaces.
+- Network tests were performed on local IPv4 and IPv6 loopback interfaces.
 - Long-run testing provides evidence of resource stability within the tested duration, but does not prove the absence of memory leaks.
 - GUI responsiveness was verified manually.
 - The minimum global rate contention scenario was verified with 32 simultaneous connections. The 64-connection scenario was verified separately.
-- The four initially successful integration groups were not repeated after the timeout correction.
+- Four integration test groups that had already passed were not repeated after the timeout correction.
 - Actual physical disk exhaustion was not tested.
-- Performance benchmarking is addressed separately in phase F14.
+- Performance benchmarking was completed separately in phase F14.
 
 ## 15. Final Conclusion
 
-All regression and integration test groups have achieved successful results across the initial and corrective test executions.
+All regression and integration test groups achieved successful results across the initial and corrective test executions.
 
-The defect identified during global rate contention testing was corrected and successfully retested.
+The defect identified during global rate contention testing was corrected and successfully retested. The complete regression suite was repeated after the correction.
 
 All seven manual GUI scenarios passed.
 
-The functional and integration testing phase is complete, and the system is ready for performance benchmarking.
+The F13 functional and integration testing phase is complete. Performance benchmarking was subsequently completed and documented separately in phase F14.

@@ -158,10 +158,12 @@ Ukupan rezultat Qt Test framework-a:
 
 Ukupan broj uključuje initTestCase i cleanupTestCase.
 
-## 8. Ograničenja
+## 8. Ograničenja i bezbednosni aspekti
 
-Originalni sadržaj može sadržati isključivo slova engleskog alfabeta.
+Ulazni tekst može sadržati isključivo velika i mala slova engleskog alfabeta (A–Z i a–z). Razmaci, cifre, interpunkcijski znakovi i proizvoljni binarni podaci nisu podržani.
 
-Homofona šifra realizovana je radi ispunjavanja zahteva projektnog zadatka i ne predstavlja savremenu kriptografski bezbednu enkripciju.
+Homofona šifra predstavlja edukativnu implementaciju izrađenu radi ispunjavanja zahteva projektnog zadatka. Ona ne pruža savremeni nivo kriptografske bezbednosti i ne treba je smatrati zamenom za standardne algoritme za šifrovanje.
 
-Mrežni prenos enkriptovanih podataka biće testiran tokom integracije aplikativnog protokola i TCP komunikacije.
+Enkriptovani sadržaj prenosi se putem TCP aplikativnog protokola. Klijent obavlja enkripciju pre slanja podataka, dok server dekriptuje primljeni sadržaj.
+
+Prenos enkriptovanih segmenata i komunikacija između klijenta i servera implementirani su i testirani u narednim fazama projekta F8–F13.

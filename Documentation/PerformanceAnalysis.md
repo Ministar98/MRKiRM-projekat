@@ -123,3 +123,109 @@ Run the benchmark suite from the project root:
 
 ```cmd
 powershell -NoProfile -ExecutionPolicy Bypass -File Benchmarks\RunPerformanceBenchmarks.ps1
+```
+
+The script accepts the following parameters:
+
+| Parameter | Default | Allowed values |
+|---|---:|---|
+| Repetitions | 3 | 1–10 |
+| Rate | 100 KiB/s | 4–1024 KiB/s |
+
+Example with five repetitions and a configured rate of 200 KiB/s:
+
+```cmd
+powershell -NoProfile -ExecutionPolicy Bypass -File Benchmarks\RunPerformanceBenchmarks.ps1 -Repetitions 5 -Rate 200
+```
+
+The benchmark script generates a timestamped CSV file in:
+
+```text
+build/BenchmarkResults/
+```
+
+To analyze a measurement file, run:
+
+```cmd
+python Benchmarks\AnalyzePerformance.py --help
+```
+
+The analysis script processes benchmark measurements and generates summary data and charts.
+
+Python dependencies are listed in:
+
+```text
+Benchmarks/requirements.txt
+```
+
+Install them using:
+
+```cmd
+python -m pip install -r Benchmarks\requirements.txt
+```
+
+## 9. Generated Results
+
+The final F14 benchmark results are included in:
+
+```text
+Documentation/PerformanceResults/
+```
+
+The directory contains:
+
+| File or directory | Description |
+|---|---|
+| `PerformanceMeasurements.csv` | Raw benchmark measurements (270 rows) |
+| `PerformanceSummary.csv` | Aggregated results (90 measurement groups) |
+| `Charts/` | 39 generated performance charts |
+
+The charts cover:
+
+- Download time
+- Throughput
+- Speedup
+- Parallel efficiency
+- File-size comparisons
+- IPv4 and IPv6 comparisons
+
+The original timestamped benchmark output and analysis files are retained in:
+
+```text
+build/BenchmarkResults/
+```
+
+## 10. Interpretation of Results
+
+The results show that parallel downloading is particularly effective
+when the server uses per-connection rate limiting. Each additional
+connection can contribute additional transfer capacity, although
+efficiency decreases as the connection count increases.
+
+Under global rate limiting, all connections share the same aggregate
+bandwidth allowance. Consequently, increasing the number of connections
+does not significantly increase total throughput.
+
+Unlimited mode generally provides high throughput without requiring
+additional connections. The benefit of parallelism therefore depends
+on the server's rate-limiting configuration and the overhead associated
+with managing multiple connections.
+
+The measured IPv4 and IPv6 performance was comparable in the tested
+environment. These results should be interpreted as measurements of
+this implementation and test environment rather than universal
+performance characteristics of the two protocols.
+
+## 11. Conclusion
+
+The F14 benchmark campaign completed all 270 executions successfully,
+with no failed measurements.
+
+The results confirm that parallel TCP connections can substantially
+improve download performance under per-connection rate limiting.
+Global rate limiting preserves the configured aggregate bandwidth
+regardless of the number of parallel connections.
+
+The benchmark suite, CSV measurements, summary data and generated
+charts provide a reproducible basis for evaluating the performance
+of the Fast Downloader.

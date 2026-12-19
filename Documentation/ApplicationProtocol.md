@@ -1,93 +1,93 @@
-# Aplikativni protokol
+# Application Protocol
 
-**Verzija:** 1.0
+**Version:** 1.0
 
-## 1. Format poruke
+## 1. Message Format
 
-Komunikacija se odvija preko TCP protokola.
+Communication takes place over TCP.
 
-Svaka aplikativna poruka sastoji se od zaglavlja veličine 5 B i payload-a promenljive dužine.
+Each application message consists of a 5-byte header followed by a variable-length payload.
 
-| Polje | Veličina | Opis |
+| Field | Size | Description |
 |---|---:|---|
-| TYPE | 1 B | Tip poruke |
-| LENGTH | 4 B | Dužina payload-a |
-| PAYLOAD | 0–4096 B | Sadržaj poruke |
+| TYPE | 1 B | Message type |
+| LENGTH | 4 B | Payload length |
+| PAYLOAD | 0–4096 B | Message content |
 
-Višebajtne numeričke vrednosti prenose se u Big Endian formatu.
+Multi-byte numeric values are transmitted in Big Endian byte order.
 
-Prijemnik akumulira primljene bajtove dok ne dobije kompletnu poruku. Jedan TCP prijem može sadržati deo poruke ili više kompletnih poruka.
+The receiver accumulates incoming bytes until a complete message is available. A single TCP read may contain a partial message or multiple complete messages.
 
-## 2. Tipovi poruka
+## 2. Message Types
 
-| Kod | Naziv | Smer | Payload |
+| Code | Name | Direction | Payload |
 |---|---|---|---|
-| 0x01 | FILE_INFO_REQ | C → S | Enkriptovani FILE_ID |
+| 0x01 | FILE_INFO_REQ | C → S | Encrypted FILE_ID |
 | 0x02 | FILE_INFO_RESP | S → C | FILE_SIZE (8 B), SHA-256 (32 B) |
-| 0x03 | SEGMENT_REQ | C → S | OFFSET (8 B), LENGTH (8 B), enkriptovani FILE_ID |
-| 0x04 | SEGMENT_DATA | S → C | Enkriptovani sadržaj segmenta |
-| 0x05 | SEGMENT_END | S → C | Bez payload-a |
-| 0x06 | ERROR | C ↔ S | Kod greške (1 B) |
+| 0x03 | SEGMENT_REQ | C → S | OFFSET (8 B), LENGTH (8 B), encrypted FILE_ID |
+| 0x04 | SEGMENT_DATA | S → C | Encrypted segment content |
+| 0x05 | SEGMENT_END | S → C | Empty |
+| 0x06 | ERROR | C ↔ S | Error code (1 B) |
 
-FILE_ID predstavlja identifikator datoteke sastavljen isključivo od slova A–Z i a–z, dužine od 1 do 64 karaktera.
+FILE_ID is a file identifier containing only uppercase and lowercase English letters (A–Z and a–z), with a length of 1 to 64 characters.
 
-Server povezuje identifikator sa odgovarajućom datotekom u serverskom direktorijumu. Na primer, TestFile odgovara datoteci TestFile.txt.
+The server maps the identifier to the corresponding file in its configured root directory. For example, `TestFile` identifies `TestFile.txt`.
 
-OFFSET predstavlja početnu poziciju segmenta, računajući od nule.
+OFFSET specifies the starting position of a segment, beginning at zero.
 
-LENGTH u poruci SEGMENT_REQ predstavlja broj zahtevanih bajtova.
+LENGTH in a SEGMENT_REQ message specifies the number of requested bytes.
 
-## 3. Homofona enkripcija
+## 3. Homophonic Encryption
 
-Klijent enkriptuje FILE_ID pre slanja zahteva.
+The client encrypts FILE_ID before sending a request.
 
-Server dekriptuje FILE_ID, pronalazi datoteku i obrađuje zahtev.
+The server decrypts FILE_ID, resolves the corresponding file and processes the request.
 
-Server enkriptuje sadržaj datoteke pre slanja SEGMENT_DATA poruka.
+The server encrypts file content before transmitting SEGMENT_DATA messages.
 
-Klijent dekriptuje primljene podatke pre upisa na disk.
+The client decrypts received data before writing it to disk.
 
-Binarna zaglavlja, numerička kontrolna polja i SHA-256 vrednost ne enkriptuju se homofonom šifrom.
+Binary headers, numeric control fields and SHA-256 values are not encrypted using the homophonic cipher.
 
-## 4. Tok komunikacije
+## 4. Communication Sequence
 
-1. Klijent uspostavlja TCP vezu i šalje FILE_INFO_REQ.
-2. Server vraća FILE_INFO_RESP i zatvara vezu.
-3. Klijent deli datoteku na segmente.
-4. Klijent uspostavlja paralelne TCP veze.
-5. Preko svake veze šalje jedan SEGMENT_REQ.
-6. Server šalje jednu ili više SEGMENT_DATA poruka.
-7. Server šalje SEGMENT_END i zatvara vezu.
-8. Klijent proverava dužinu svakog segmenta.
-9. Klijent proverava SHA-256 rekonstruisane datoteke.
+1. The client establishes a TCP connection and sends FILE_INFO_REQ.
+2. The server returns FILE_INFO_RESP and closes the connection.
+3. The client divides the file into segments.
+4. The client establishes parallel TCP connections.
+5. Each connection sends one SEGMENT_REQ.
+6. The server sends one or more SEGMENT_DATA messages.
+7. The server sends SEGMENT_END and closes the connection.
+8. The client validates the length of each received segment.
+9. The client verifies the SHA-256 hash of the reconstructed file.
 
-Svaka TCP veza obrađuje jedan zahtev.
+Each TCP connection processes one request.
 
-## 5. Kodovi grešaka
+## 5. Error Codes
 
-| Kod | Opis |
+| Code | Description |
 |---|---|
-| 0x01 | Datoteka ne postoji |
-| 0x02 | Neispravna pozicija ili dužina |
-| 0x03 | Neispravna poruka |
-| 0x04 | Greška enkripcije ili dekripcije |
-| 0x05 | Greška pri radu sa datotekom |
-| 0x06 | Interna greška |
+| 0x01 | File not found |
+| 0x02 | Invalid offset or length |
+| 0x03 | Invalid message |
+| 0x04 | Encryption or decryption error |
+| 0x05 | File operation error |
+| 0x06 | Internal error |
 
-Nakon slanja ERROR poruke veza se zatvara.
+After sending an ERROR message, the connection is closed.
 
-Neočekivani prekid veze pre završetka odgovora smatra se neuspešnim prenosom.
+An unexpected connection termination before completion of the response is treated as a failed transfer.
 
-## 6. Validacija
+## 6. Validation
 
-- Tip poruke mora biti poznat.
-- Payload ne sme biti veći od 4096 B.
-- Dužina payload-a mora odgovarati tipu poruke.
-- Identifikator datoteke mora biti validan.
-- Dužina zahtevanog segmenta mora biti veća od nule.
-- Offset mora biti manji od veličine datoteke.
-- Dužina segmenta ne sme biti veća od razlike veličine
----
+- The message type must be recognized.
+- The payload must not exceed 4096 bytes.
+- The payload length must match the requirements of the message type.
+- The file identifier must be valid.
+- The requested segment length must be greater than zero.
+- The offset must be within the file boundaries.
+- The requested segment length must not exceed the remaining file size (`fileSize - offset`).
+- Segment boundary validation must prevent integer overflow.
 
 ## Implementation and testing (F5)
 
@@ -116,7 +116,7 @@ Neočekivani prekid veze pre završetka odgovora smatra se neuspešnim prenosom.
 
 ### TCP stream parser
 
-Each TCP connection will use an independent MessageParser instance.
+Each TCP connection uses an independent MessageParser instance.
 
 The parser supports:
 
@@ -135,7 +135,7 @@ Consumed bytes are removed after processing the received block.
 
 If an invalid header is detected, the parser clears its buffer, discards messages extracted during the current feed call and enters an error state.
 
-The network layer will be responsible for closing invalid connections, limiting socket read sizes and detecting incomplete messages upon disconnection.
+The network layer is responsible for closing invalid connections, limiting socket read sizes and detecting incomplete messages upon disconnection.
 
 ### Automated test results
 
@@ -182,8 +182,15 @@ All three applications and both test projects were successfully built.
 
 ### Conclusion
 
-The application protocol and TCP stream parser passed all implemented unit tests.
+The application protocol and TCP stream parser passed all
+implemented F5 unit tests.
 
-Actual TCP communication, simultaneous client connections, encrypted file transfer, connection termination and socket buffer management will be verified during subsequent implementation and integration phases.
+Subsequent development phases implemented actual TCP
+communication, simultaneous client connections, encrypted
+file segment transfers, socket buffer management and
+connection termination handling.
+
+The protocol specification remains the basis for all
+subsequent client-server communication.
 
 F5 implementation and unit testing: PASS.
