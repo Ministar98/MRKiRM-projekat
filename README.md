@@ -68,3 +68,24 @@ Validation:
 
 Documentation:
 [Rate Limiting](Documentation/RateLimiting.md)
+## Graphical User Interfaces
+
+All three applications support graphical mode using the `--gui` argument.
+
+From the build directory:
+
+```cmd
+Server\release\Server.exe --gui
+IPv4Client\release\IPv4Client.exe --gui
+IPv6Client\release\IPv6Client.exe --gui
+```
+
+The client GUI provides parallel download configuration, total and individual segment progress, transfer statistics, cancellation and SHA-256 verification.
+
+The server GUI provides Start/Stop controls, rate limiting configuration, active IPv4/IPv6 connection monitoring and event logging.
+
+Existing CLI functionality remains supported.
+
+F11 regression testing: 142/142 PASS.
+
+See [Graphical User Interfaces](Documentation/GraphicalUserInterfaces.md) for implementation details and test results.

@@ -438,6 +438,12 @@ void DownloadManager::onSegmentData(
 
     m_receivedBytes += blockSize;
 
+    emit segmentProgressChanged(
+        index,
+        task.receivedBytes,
+        task.segment.length
+    );
+
     emit progressChanged(
         m_receivedBytes,
         m_fileSize

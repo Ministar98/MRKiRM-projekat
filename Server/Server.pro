@@ -1,5 +1,4 @@
-QT += core network
-QT -= gui
+QT += core network gui widgets
 
 CONFIG += c++11 console
 CONFIG -= app_bundle
@@ -14,7 +13,8 @@ HEADERS += \
     clienthandler.h \
     filemanager.h \
     ratelimiter.h \
-    globalratelimiter.h
+    globalratelimiter.h \
+    serverwindow.h
 
 SOURCES += \
     main.cpp \
@@ -22,4 +22,5 @@ SOURCES += \
     clienthandler.cpp \
     filemanager.cpp \
     ratelimiter.cpp \
-    globalratelimiter.cpp
+    globalratelimiter.cpp \
+    serverwindow.cpp

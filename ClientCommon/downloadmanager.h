@@ -67,6 +67,12 @@ signals:
         const QString& reason
     );
 
+    void segmentProgressChanged(
+        int segmentIndex,
+        quint64 receivedBytes,
+        quint64 totalBytes
+    );
+
 private:
     enum class State
     {

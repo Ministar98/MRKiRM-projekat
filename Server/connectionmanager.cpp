@@ -42,6 +42,7 @@ ConnectionManager::~ConnectionManager()
     }
 
     m_clients.clear();
+    m_connectionInfo.clear();
 }
 
 bool ConnectionManager::start()
@@ -113,13 +114,57 @@ void ConnectionManager::onNewConnection()
 
         m_clients.insert(handler);
 
+ConnectionInfo info;
+
+info.id = m_nextConnectionId++;
+
+const QHostAddress peerAddress =
+    socket->peerAddress();
+
+const QString address =
+    peerAddress.toString();
+
+if (peerAddress.protocol() ==
+        QAbstractSocket::IPv4Protocol ||
+    address.startsWith(
+        "::ffff:",
+        Qt::CaseInsensitive
+    ))
+{
+    info.protocol = "IPv4";
+
+    info.address = QHostAddress(
+        peerAddress.toIPv4Address()
+    ).toString();
+}
+else
+{
+    info.protocol = "IPv6";
+    info.address = address;
+}
+
+info.port = socket->peerPort();
+
+m_connectionInfo.insert(handler, info);
+
         connect(
             handler,
             &ClientHandler::finished,
             this,
             [this, handler]()
             {
-                m_clients.remove(handler);
+            m_clients.remove(handler);
+
+const ConnectionInfo info =
+    m_connectionInfo.take(handler);
+
+emit logMessage(
+    QString("Connection #%1 disconnected (%2)")
+        .arg(info.id)
+        .arg(info.protocol)
+);
+
+emit connectionsChanged();
 
                 qInfo()
                     << "Active connections:"
@@ -133,6 +178,21 @@ void ConnectionManager::onNewConnection()
             << "Active connections:"
             << activeConnectionCount();
 
+emit logMessage(
+    QString("Connection #%1: %2 [%3]:%4")
+        .arg(info.id)
+        .arg(info.protocol)
+        .arg(info.address)
+        .arg(info.port)
+);
+
+emit connectionsChanged();
+
         handler->start();
     }
+}
+QList<ConnectionInfo>
+ConnectionManager::activeConnections() const
+{
+    return m_connectionInfo.values();
 }

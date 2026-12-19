@@ -1,5 +1,4 @@
-QT += core network
-QT -= gui
+QT += core network gui widgets
 
 CONFIG += c++11 console
 CONFIG -= app_bundle

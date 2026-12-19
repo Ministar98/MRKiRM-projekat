@@ -3,7 +3,10 @@
 #include <QCommandLineOption>
 #include <QDir>
 #include <QDebug>
+#include <QApplication>
+#include <cstring>
 
+#include "serverwindow.h"
 #include "common.h"
 #include "constants.h"
 #include "connectionmanager.h"
@@ -11,6 +14,18 @@
 
 int main(int argc, char* argv[])
 {
+    if (argc == 2 &&
+        std::strcmp(argv[1], "--gui") == 0)
+    {
+        QApplication app(argc, argv);
+
+        ServerWindow window;
+
+        window.show();
+
+        return app.exec();
+    }
+
     QCoreApplication app(argc, argv);
 
     QCoreApplication::setApplicationName(
